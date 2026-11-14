@@ -27,9 +27,9 @@ python3 survey-so2-directory.py export-mucp-map-r \
 
 Layouts: `bbmri-members`, `oec`, or `both` (default). Both layouts produce six
 SO2 exports (counts, labelled percentages and label-free percentages in each
-layout) and two MuCP comparison maps. The SO2 PDF includes the four labelled
-maps; the additional `so2-<layout>-percentage-no-labels.pdf`/`.png` files are
-available separately for reuse. Preparation does
+layout) and two MuCP comparison maps. The SO2 PDF includes all six maps: the four
+labelled maps plus `so2-<layout>-percentage-no-labels.pdf` for each layout. PDF/PNG
+files are also available separately for reuse. Preparation does
 not run R. Without `--directory-inventory`, it freezes the configured Directory
 inventory using shared cache/authentication options. Reusing that file gives both
 map families identical denominators without another connection.

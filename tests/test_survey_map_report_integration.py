@@ -52,20 +52,20 @@ def test_ready_bundle_replay_and_staleness_are_offline(tmp_path):
     payload, folder = rendered_bundle(tmp_path)
     assets = load_report_map_assets(payload, folder, "so2")
     fragment, binary = map_report_fragment(assets)
-    assert len(binary) == 2 and r"\begin{landscape}" in fragment
+    assert len(binary) == 3 and r"\begin{landscape}" in fragment
     assert len(assets.figures) == 3
-    assert "percentage-no-labels" not in fragment
+    assert "percentage-no-labels.pdf" in fragment
     assert "unresolved" in fragment.lower() and "frozen" in fragment.lower()
     payload["responses_summary"]["source_records"][2]["answers"]["Country"] = "IT"
     with pytest.raises(ValueError, match="changed"):
         load_report_map_assets(payload, folder, "so2")
 
 
-def test_four_labelled_so2_maps_include_both_layouts():
-    """Keep all four labelled views in reports and label-free variants as exports.
+def test_all_six_so2_maps_include_label_free_variants_in_both_layouts():
+    """Include counts and both percentage variants from both layouts in the PDF.
 
     Returns:
-        None. Neither geographic layout is omitted from the four-map report.
+        None. All six maps, including both label-free variants, have report pages.
     """
     from survey_map_assets import ValidatedMapAssets, expected_figures
     from survey_map_report import map_report_fragment
@@ -74,11 +74,11 @@ def test_four_labelled_so2_maps_include_both_layouts():
                for key in expected_figures("so2", ["bbmri-members", "oec"])}
     tex, binary = map_report_fragment(ValidatedMapAssets("ready", figures,
         {"kind": "so2", "counts": {}}))
-    assert len(binary) == tex.count(r"\begin{landscape}") == 4
+    assert len(binary) == tex.count(r"\begin{landscape}") == 6
     for layout in ("bbmri-members", "oec"):
-        for mode in ("responses", "percentage"):
+        for mode in ("responses", "percentage", "percentage-no-labels"):
             assert f"so2-{layout}-{mode}.pdf" in tex
-    assert "no-labels" not in tex
+    assert tex.count(r"\addcontentsline") == 1
 
 
 def test_label_free_audit_cannot_hide_missing_labelled_countries(tmp_path):
@@ -148,7 +148,7 @@ def test_tex_only_publication_copies_binary_maps_portably(tmp_path, combined):
         render_descriptive_pdf(rendered, target, None, None)
     assert "__SURVEY_MAPS__" not in target.read_text()
     assert str(folder) not in target.read_text()
-    assert len(list(tmp_path.glob("map-assets-*/*.pdf"))) == 2
+    assert len(list(tmp_path.glob("map-assets-*/*.pdf"))) == 3
 
 
 def test_failed_binary_staging_keeps_all_report_sentinels(tmp_path, monkeypatch):

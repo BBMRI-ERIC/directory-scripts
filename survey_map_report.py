@@ -65,14 +65,14 @@ def load_report_map_assets(payload: dict, directory, kind: str):
 
 
 def map_report_fragment(assets) -> tuple[str, dict[str, bytes]]:
-    """Compose labelled landscape map pages and immutable binary asset payloads.
+    """Compose all validated landscape map pages and immutable binary payloads.
 
     Args:
         assets: Validated map bundle, or None when the option was not requested.
 
     Returns:
-        TeX fragment and safe placeholder-relative PDF bytes; additional label-free
-        exports remain in the bundle, outside the four-map SO2 report. Missing options
+        TeX fragment and safe placeholder-relative PDF bytes, including both
+        labelled and label-free SO2 percentage variants. Missing options
         produce no content; requested unrendered bundles produce an explicit note.
     """
     if assets is None:
@@ -95,8 +95,6 @@ def map_report_fragment(assets) -> tuple[str, dict[str, bytes]]:
     if conflicts:
         caption += f" {conflicts} shared matches have unresolved countries and no country segment."
     for i, (key, path) in enumerate(assets.figures.items()):
-        if key.endswith("-no-labels"):
-            continue
         relative = f"{TOKEN}/{key}.pdf"
         figures[relative] = path.read_bytes()
         output.extend([r"\clearpage", r"\begin{landscape}", r"\thispagestyle{plain}"])

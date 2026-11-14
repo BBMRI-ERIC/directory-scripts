@@ -128,8 +128,8 @@ or silently omit countries. Countries outside the geographic extent use an
 explicitly titled outside-extent panel with the same bars and scale. The final
 collision audit must contain zero group/group or group/obstacle intersections;
 otherwise rendering fails and existing outputs remain intact.
-Label-free SO2 percentage variants are additional exports for both layouts;
-the PDF retains all four labelled maps. These variants preserve the colour scale
+Label-free SO2 percentage variants are included in the PDF for both layouts,
+alongside all four labelled maps. These variants preserve the colour scale
 and counts evidence and explicitly audit the absence of country glyphs.
 
 ## Preparation And Inclusion

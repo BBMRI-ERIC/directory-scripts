@@ -72,8 +72,9 @@ country glyphs. Their device audits explicitly set `labels_visible=false`, retai
 the complete country list and use an empty country-box list. All other variants
 require exactly one audited group per country. Each device records label size
 and bar spacing matching the input render specification. Reports include the
-four labelled SO2 maps (counts and percentages in both layouts), not the two
-additional label-free exports.
+six SO2 maps: the four labelled maps (counts and percentages in both layouts)
+and both label-free percentage maps. Each variant gets its own landscape page
+and is copied into the portable report companion directory.
 
 Separate shell helpers choose Debian proot in Termux, Windows Rscript.exe in
 Cygwin and native Rscript elsewhere. Preserve argv boundaries, convert Windows

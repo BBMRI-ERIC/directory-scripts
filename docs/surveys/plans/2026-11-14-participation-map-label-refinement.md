@@ -4,7 +4,8 @@ Approved request: retain the survey counts and layouts, reduce SO2 country/count
 labels by 50% (9 to 4.5 pt), reduce MuCP country/count labels by 70% (9 to 2.7 pt),
 and bring each MuCP bar pair visibly closer together (0.4 mm clear gap).
 Keep titles and legends at their existing sizes. Export additional label-free
-percentage maps for both layouts; retain the four labelled SO2 maps in the PDF.
+percentage maps for both layouts; include those alongside the four labelled
+SO2 maps in the PDF (six map pages in total).
 Regenerate the existing `*-with-maps.pdf` filenames, then commit and push only
 source/tests/documentation on `survey-analysis`. Original reports and private
 source records remain untouched.
@@ -39,3 +40,21 @@ Use `tests/test_survey_map_assets.py`, `tests/test_survey_map_report_integration
 for the changed contracts. Then run all participation-map tests, branch-boundary
 tests and Python documentation contracts. Inspect the full task delta and
 verify remote synchronization after publishing. No Directory/QC/manual changes.
+
+## Label-Free PDF Inclusion Correction
+
+The initial implementation incorrectly kept label-free variants out of the
+report. The clarified requirement includes both in the PDF as well as separate
+exports. Regression tests now require six report pages and all six portable
+companion PDFs; the former four-map behaviour was observed failing these tests.
+The correction removes the renderer's explicit label-free filter without changing
+map inputs, counts, R output or MuCP inclusion. Regenerate SO2 under the same
+filename, then verify label-free variants on their actual PDF pages.
+
+Verified: 60 targeted tests passed, including report publication/rollback,
+asset validation, KOMA page-fit, branch boundaries and Python documentation
+contracts. Changed Python compilation and diff checks passed. The regenerated
+SO2 PDF has 167 pages with all six maps on pages 10-15. Label-free standard/OEC
+maps were visually inspected on pages 12 and 15. All six companion PDFs match
+the validated source assets byte-for-byte; source/count bindings are unchanged.
+MuCP remains unchanged at 480 pages with its two maps on pages 13-14.
