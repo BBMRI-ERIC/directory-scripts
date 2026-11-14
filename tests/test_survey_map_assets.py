@@ -9,6 +9,32 @@ import pytest
 from test_survey_participation import sources, inventory
 
 
+@pytest.mark.parametrize("kind,size,gap", [("so2", 4.5, None), ("mucp", 2.7, 0.4)])
+def test_map_spec_records_requested_physical_label_and_pair_sizes(tmp_path, kind, size, gap):
+    """Bind the requested physical typography and pair spacing into rendered assets.
+
+    Args:
+        tmp_path: Isolated bundle destination.
+        kind: Survey family selecting the label reduction.
+        size: Expected country/count font size in points.
+        gap: Expected clear gap in millimetres, or None for a single bar.
+
+    Returns:
+        None. Exported specifications contain the exact requested dimensions.
+    """
+    from survey_participation import collect_participation
+    from survey_map_assets import write_map_bundle
+    folder = tmp_path / kind
+    write_map_bundle(collect_participation(*sources()), inventory(), folder, kind=kind)
+    manifest = json.loads((folder / "input-manifest.json").read_text())
+    assert manifest["render_spec"]["label_pt"] == size
+    assert manifest["render_spec"]["bar_gap_mm"] == gap
+    if kind == "so2":
+        assert len(manifest["figure_keys"]) == 6
+        assert "so2-oec-percentage-no-labels" in manifest["figure_keys"]
+        assert "so2-bbmri-members-percentage-no-labels" in manifest["figure_keys"]
+
+
 def test_exported_bundle_is_frozen_and_transactional(tmp_path):
     """Write canonical counts and preserve an existing export without overwrite.
 

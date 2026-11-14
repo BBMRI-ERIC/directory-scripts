@@ -26,8 +26,10 @@ def rendered_bundle(tmp_path):
     output = {"input_manifest_sha256": file_hash(folder / "input-manifest.json"),
               "canonical_sha256": m["canonical_sha256"], "counts": m["counts"], "render_spec": m["render_spec"], "outputs": {}}
     for key in m["figure_keys"]:
-        row = {"devices": {device: {"collision_count": 0, "boxes": [[2, 12, 20, 30]],
-               "countries": ["AT"], "reserved_boxes": []} for device in ("pdf", "png")}}
+        visible = not key.endswith("-no-labels")
+        row = {"devices": {device: {"collision_count": 0, "boxes": [[2, 12, 20, 30]] if visible else [],
+               "countries": ["AT"], "reserved_boxes": [], "labels_visible": visible,
+               "label_pt": 4.5, "bar_gap_mm": None} for device in ("pdf", "png")}}
         for ext in ("pdf", "png"):
             path = folder / f"{key}.{ext}"
             path.write_bytes(b"%PDF-fixture" if ext == "pdf" else b"\x89PNG\r\n\x1a\nfixture")
@@ -51,9 +53,73 @@ def test_ready_bundle_replay_and_staleness_are_offline(tmp_path):
     assets = load_report_map_assets(payload, folder, "so2")
     fragment, binary = map_report_fragment(assets)
     assert len(binary) == 2 and r"\begin{landscape}" in fragment
+    assert len(assets.figures) == 3
+    assert "percentage-no-labels" not in fragment
     assert "unresolved" in fragment.lower() and "frozen" in fragment.lower()
     payload["responses_summary"]["source_records"][2]["answers"]["Country"] = "IT"
     with pytest.raises(ValueError, match="changed"):
+        load_report_map_assets(payload, folder, "so2")
+
+
+def test_four_labelled_so2_maps_include_both_layouts():
+    """Keep all four labelled views in reports and label-free variants as exports.
+
+    Returns:
+        None. Neither geographic layout is omitted from the four-map report.
+    """
+    from survey_map_assets import ValidatedMapAssets, expected_figures
+    from survey_map_report import map_report_fragment
+    from unittest.mock import Mock
+    figures = {key: Mock(read_bytes=Mock(return_value=b"%PDF-fixture"))
+               for key in expected_figures("so2", ["bbmri-members", "oec"])}
+    tex, binary = map_report_fragment(ValidatedMapAssets("ready", figures,
+        {"kind": "so2", "counts": {}}))
+    assert len(binary) == tex.count(r"\begin{landscape}") == 4
+    for layout in ("bbmri-members", "oec"):
+        for mode in ("responses", "percentage"):
+            assert f"so2-{layout}-{mode}.pdf" in tex
+    assert "no-labels" not in tex
+
+
+def test_label_free_audit_cannot_hide_missing_labelled_countries(tmp_path):
+    """Require explicit label-free keys rather than accepting missing country glyphs.
+
+    Args:
+        tmp_path: Isolated rendered map bundle to modify.
+
+    Returns:
+        None. Removing labelled-country boxes makes the bundle invalid.
+    """
+    from survey_map_report import load_report_map_assets
+    payload, folder = rendered_bundle(tmp_path)
+    manifest_path = folder / "output-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    audit = manifest["outputs"]["so2-oec-percentage"]["devices"]["pdf"]
+    audit.update(boxes=[], labels_visible=False)
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="omits|duplicates"):
+        load_report_map_assets(payload, folder, "so2")
+
+
+@pytest.mark.parametrize("field,value", [("label_pt", 9), ("bar_gap_mm", 3.8)])
+def test_rendered_typography_must_match_requested_spec(tmp_path, field, value):
+    """Reject device evidence for the old typography or unrelated paired spacing.
+
+    Args:
+        tmp_path: Isolated complete bundle whose audit is deliberately altered.
+        field: Device typography/spacing key to corrupt.
+        value: Incorrect dimension that differs from the input specification.
+
+    Returns:
+        None. Report inclusion fails instead of accepting stale device evidence.
+    """
+    from survey_map_report import load_report_map_assets
+    payload, folder = rendered_bundle(tmp_path)
+    manifest_path = folder / "output-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["outputs"]["so2-oec-responses"]["devices"]["pdf"][field] = value
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="typography/spacing"):
         load_report_map_assets(payload, folder, "so2")
 
 

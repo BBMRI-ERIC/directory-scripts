@@ -25,8 +25,11 @@ python3 survey-so2-directory.py export-mucp-map-r \
   --map-layout both --output-dir mucp-participation-maps
 ```
 
-Layouts: `bbmri-members`, `oec`, or `both` (default). Both layouts produce four
-SO2 maps (counts and percentages) and two MuCP comparison maps. Preparation does
+Layouts: `bbmri-members`, `oec`, or `both` (default). Both layouts produce six
+SO2 exports (counts, labelled percentages and label-free percentages in each
+layout) and two MuCP comparison maps. The SO2 PDF includes the four labelled
+maps; the additional `so2-<layout>-percentage-no-labels.pdf`/`.png` files are
+available separately for reuse. Preparation does
 not run R. Without `--directory-inventory`, it freezes the configured Directory
 inventory using shared cache/authentication options. Reusing that file gives both
 map families identical denominators without another connection.
@@ -86,6 +89,14 @@ preserves the previous complete set instead of publishing partial maps.
 PDF and PNG have separate device-measured audits. If restoring an old output
 fails because the destination remains locked, the renderer retains a
 `.map-backup-...` directory and reports its recovery path; keep those originals.
+
+Country codes and count/percentage labels are 4.5 pt for SO2 and 2.7 pt for MuCP
+(50% and 70% smaller than the original 9 pt labels). MuCP bars belonging to one
+country have a 0.4 mm clear gap. Titles and legends retain their existing sizes.
+Placement measures the smaller labels and their backgrounds on each device;
+it never shrinks labels further to resolve collisions. Label-free percentage
+exports retain the colour scale, title and inventory notes, but have no country
+labels or callout glyphs. All country counts remain in their manifests.
 
 ## Include
 

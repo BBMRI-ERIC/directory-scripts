@@ -44,7 +44,11 @@ R renders both configured layouts using country geometry and physical device
 measurements, with one common linear height scale per figure. Atomic bar/label
 groups include their count labels and CC. Device-sized bounds, reserved regions,
 leader lines and off-map callouts must prevent between-country overlaps without
-shrinking labels below the configured minimum or dropping countries. The output
+shrinking labels below the configured size or dropping countries. Country/count
+labels are explicitly 4.5 pt for SO2 and 2.7 pt for MuCP; titles and legends are
+unchanged. MuCP bars are 2.6 mm wide with a 0.4 mm clear within-country gap.
+Measure actual text height/width and proportional backing padding at these sizes,
+including the clearance between numeric labels and adjacent taller bars. The output
 manifest records complete country lists and recomputable collision boxes.
 Validate separate PDF and PNG device audits, including internal label/bar
 separation. R output backups live outside the render stage and remain recoverable
@@ -63,6 +67,13 @@ page at full 240x135 mm figure size; source-specific concise captions and local
 zero paragraph spacing are checked by actual PDF page-count regressions.
 SO2 displays D outlines and S fill plus a separate green S/D map. MuCP displays
 M and S totals with a shared base B in both; B is not added to totals.
+Both SO2 layouts also export `percentage-no-labels` PDF/PNG variants with no
+country glyphs. Their device audits explicitly set `labels_visible=false`, retain
+the complete country list and use an empty country-box list. All other variants
+require exactly one audited group per country. Each device records label size
+and bar spacing matching the input render specification. Reports include the
+four labelled SO2 maps (counts and percentages in both layouts), not the two
+additional label-free exports.
 
 Separate shell helpers choose Debian proot in Termux, Windows Rscript.exe in
 Cygwin and native Rscript elsewhere. Preserve argv boundaries, convert Windows

@@ -86,7 +86,7 @@ def expected_figures(kind: str, layouts) -> list[str]:
     """
     if kind not in {"so2", "mucp"} or not layouts or any(x not in LAYOUTS for x in layouts):
         raise ValueError("Unsupported survey map kind/layout")
-    modes = ("responses", "percentage") if kind == "so2" else ("comparison",)
+    modes = ("responses", "percentage", "percentage-no-labels") if kind == "so2" else ("comparison",)
     return [f"{kind}-{layout}-{mode}" for layout in layouts for mode in modes]
 
 
@@ -138,7 +138,8 @@ def write_map_bundle(participation: dict, inventory: dict, output_dir, *, kind: 
                     "inventory_sha256": frozen["sha256"], "counts": counts,
                     "files": {name: file_hash(stage / name) for name in ("country-counts.csv", "directory-inventory.json")},
                     "render_spec": {"width_mm": 240, "height_mm": 135, "dpi": 300,
-                                    "label_pt": 9, "minimum_label_pt": 8},
+                                    "label_pt": 4.5 if kind == "so2" else 2.7,
+                                    "bar_gap_mm": 0.4 if kind == "mucp" else None},
                     "renderer_sources": {name: file_hash(ROOT / name) for name in sources if (ROOT / name).exists()}}
         if so2_payload is not None:
             summary = so2_payload["responses_summary"]
@@ -187,12 +188,14 @@ def _read_json(path: Path) -> dict:
         raise ValueError(f"Cannot load {path}: {exc}") from exc
 
 
-def _validate_device_audit(record: dict, countries: list[str]) -> None:
+def _validate_device_audit(record: dict, countries: list[str], *, labels_visible: bool = True) -> None:
     """Verify one physical output device's complete placement diagnostics.
 
     Args:
         record: Country boxes, reserved rectangles and collision result for one device.
         countries: Sorted countries that must each appear exactly once.
+        labels_visible: Whether country glyphs must be present; False is valid only
+            for explicitly label-free percentage variants.
 
     Returns:
         None when all country groups are inside the device and mutually disjoint.
@@ -203,7 +206,8 @@ def _validate_device_audit(record: dict, countries: list[str]) -> None:
     if record.get("collision_count") != 0:
         raise ValueError("Map collision audit failed")
     boxes = record.get("boxes", [])
-    if record.get("countries") != countries or len(boxes) != len(countries):
+    if (record.get("labels_visible") is not labels_visible or record.get("countries") != countries
+            or len(boxes) != (len(countries) if labels_visible else 0)):
         raise ValueError("Map layout audit omits or duplicates a country")
     obstacles = record.get("reserved_boxes", [])
     for box in [*boxes, *obstacles]:
@@ -269,7 +273,11 @@ def validate_map_assets(participation: dict | None, assets_dir, *, expected_kind
         if set(record.get("devices", {})) != {"pdf", "png"}:
             raise ValueError("Map device audits must cover both PDF and PNG")
         for audit in record["devices"].values():
-            _validate_device_audit(audit, sorted(row["country"] for row in manifest["counts"]["countries"]))
+            _validate_device_audit(audit, sorted(row["country"] for row in manifest["counts"]["countries"]),
+                                   labels_visible=not key.endswith("-no-labels"))
+            if (audit.get("label_pt") != manifest["render_spec"]["label_pt"]
+                    or audit.get("bar_gap_mm") != manifest["render_spec"]["bar_gap_mm"]):
+                raise ValueError("Map device typography/spacing differs from its render specification")
         for extension in ("pdf", "png"):
             name = record.get(extension)
             if name != f"{key}.{extension}":

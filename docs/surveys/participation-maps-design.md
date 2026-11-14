@@ -111,7 +111,9 @@ separate grey/hatch legend, and countries without relevant observations are
 distinct from measured zeroes. Legends state the denominator and its scope.
 
 Render to a 240 x 135 mm landscape canvas with vector text and PNG previews.
-Use 9 pt labels by default, never shrink below 8 pt to hide collisions. Preserve
+Use explicitly requested 4.5 pt SO2 and 2.7 pt MuCP country/count labels, without
+further collision-driven shrinking. MuCP bar pairs have a 0.4 mm clear gap;
+titles and legends retain their original sizes. Preserve
 geographic aspect ratio; spare canvas space can hold callouts. The report places
 each figure on a landscape page without further text-shrinking. Keep map page
 size configurable internally so the page-fit test can enforce actual TeX bounds.
@@ -126,6 +128,9 @@ or silently omit countries. Countries outside the geographic extent use an
 explicitly titled outside-extent panel with the same bars and scale. The final
 collision audit must contain zero group/group or group/obstacle intersections;
 otherwise rendering fails and existing outputs remain intact.
+Label-free SO2 percentage variants are additional exports for both layouts;
+the PDF retains all four labelled maps. These variants preserve the colour scale
+and counts evidence and explicitly audit the absence of country glyphs.
 
 ## Preparation And Inclusion
 

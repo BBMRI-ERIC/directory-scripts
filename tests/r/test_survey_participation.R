@@ -31,6 +31,13 @@ counts <- data.frame(country = c("AT", "BE", "NL", "CH", "DE", "CZ", "SI", "IT",
                      shared_count = c(1, 1, 0, 1, 2, 1, 0, 20, 1, 0),
                      x = 120, y = 60)
 groups <- bbmri_survey_glyphs(counts, "mucp", 0.4, device)
+stopifnot(identical(groups[[1]]$label_pt,2.7))
+left <- groups[[1]]$bars[groups[[1]]$bars$role=="mucp",,drop=FALSE]
+right <- groups[[1]]$bars[groups[[1]]$bars$role=="so2",,drop=FALSE]
+outline_halfwidth <- 0.65*25.4/96/2
+stopifnot(abs(right$xmin-left$xmax-outline_halfwidth-0.4)<1e-9)
+so2_group <- bbmri_survey_glyphs(counts,"so2",0.4,device)[[1]]
+stopifnot(identical(so2_group$label_pt,4.5))
 stopifnot(groups[[1]]$bars$upper[groups[[1]]$bars$role == "directory"] == 2)
 stopifnot(groups[[1]]$bars$upper[groups[[1]]$bars$role == "so2"] == 3)
 stopifnot(all(groups[[1]]$bars$upper[groups[[1]]$bars$role == "shared"] == 1))
@@ -61,8 +68,7 @@ for(pair in list(c(900,1000),c(1,10))) {
   extreme <- bbmri_survey_glyphs(long,"mucp",28/1000000,device)[[1]]
   for(i in 1:2) {
   label <- extreme$labels[i,,drop=FALSE]
-  width <- bbmri_survey_text_width(label$text)+1
-  box <- c(label$x-width/2,label$x+width/2,label$y-1.9,label$y+1.9)
+  box <- bbmri_survey_label_box(label$text,label$x,label$y,extreme$label_pt)
   for(j in seq_len(nrow(extreme$bars))) {
     bar <- extreme$bars[j,,drop=FALSE]
     stopifnot(!bbmri_survey_boxes_overlap(box,c(bar$xmin,bar$xmax,
@@ -107,6 +113,11 @@ empty <- counts[FALSE,c("country","directory_count","so2_count","mucp_count","sh
 empty$so2_percent <- numeric(0)
 audit <- bbmri_survey_draw(empty,"so2","bbmri-members",list())
 stopifnot(length(audit$countries)==0,length(audit$boxes)==0)
+one <- counts[1,c("country","directory_count","so2_count","mucp_count","shared_count")]
+one$so2_percent <- 150
+audit <- bbmri_survey_draw(one,"so2","bbmri-members",list(),percentage=TRUE,labels=FALSE)
+stopifnot(identical(audit$countries,list("AT")),length(audit$boxes)==0,
+          identical(audit$labels_visible,FALSE))
 bbmri_survey_country_panels <- original_panels
 grDevices::dev.off(); unlink(file)
 cat("glyph and collision assertions passed\n")

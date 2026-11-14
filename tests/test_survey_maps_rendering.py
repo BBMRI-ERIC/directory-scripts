@@ -29,7 +29,7 @@ def test_real_r_measures_and_separates_country_groups():
 
 
 def test_real_geospatial_bundle_renders_and_validates(tmp_path):
-    """Render all six real map variants when an operator prepared R and basemaps.
+    """Render all eight real map variants when an operator prepared R and basemaps.
 
     Args:
         tmp_path: Isolated SO2/MuCP bundles and output-manifest destinations.
@@ -64,4 +64,5 @@ def test_real_geospatial_bundle_renders_and_validates(tmp_path):
             "--bundle=" + str(folder), "--kind=" + kind], capture_output=True, text=True, timeout=600)
         assert result.returncode == 0, result.stderr
         assets = validate_map_assets(roster, folder, expected_kind=kind)
-        assert assets.state == "ready" and len(assets.figures) == (4 if kind == "so2" else 2)
+        assert assets.state == "ready" and len(assets.figures) == (6 if kind == "so2" else 2)
+        assert assets.manifest["render_spec"]["label_pt"] == (4.5 if kind == "so2" else 2.7)

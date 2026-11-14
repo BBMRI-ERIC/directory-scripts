@@ -10,15 +10,29 @@ bbmri_survey_text_width <- function(text, size = 9) {
     gp = grid::gpar(fontsize = size, fontfamily = "sans"))), "mm", valueOnly = TRUE)
 }
 
-bbmri_survey_glyphs <- function(counts, kind, scale, device) {
+bbmri_survey_label_box <- function(text, x, y, size) {
+  if(length(size)!=1 || !is.finite(size) || size<=0) stop("Invalid survey label size")
+  grob <- grid::textGrob(text,gp=grid::gpar(fontsize=size,fontfamily="sans"))
+  padding <- 0.5*size/9
+  half_width <- bbmri_survey_text_width(text,size)/2+padding
+  half_height <- grid::convertHeight(grid::grobHeight(grob),"mm",valueOnly=TRUE)/2+padding
+  c(x-half_width,x+half_width,y-half_height,y+half_height)
+}
+
+bbmri_survey_glyphs <- function(counts, kind, scale, device, label_pt=NULL, bar_gap_mm=0.4) {
   if (!kind %in% c("so2", "mucp") || !is.finite(scale) || scale <= 0) stop("Invalid glyph kind/scale")
+  if(is.null(label_pt)) label_pt <- if(kind=="so2") 4.5 else 2.7
+  if(length(bar_gap_mm)!=1 || !is.finite(bar_gap_mm) || bar_gap_mm<0) stop("Invalid paired-bar gap")
+  height <- diff(bbmri_survey_label_box("Mg",0,0,label_pt)[3:4])
+  # The right-hand Directory outline is centred on its path and extends into the gap.
+  outline_halfwidth <- 0.65*25.4/96/2
   lapply(seq_len(nrow(counts)), function(i) {
     row <- counts[i,,drop=FALSE]
     d <- row$directory_count; s <- row$so2_count; m <- row$mucp_count; b <- row$shared_count
     if (any(!is.finite(c(d,s,m,b))) || min(d,s,m,b) < 0 || b > min(s,m)) stop("Invalid country participation counts")
     x <- if ("x" %in% names(row)) row$x else device[["width"]]/2
     y <- if ("y" %in% names(row)) row$y else device[["height"]]/2
-    offsets <- if (kind == "mucp") c(-3.2,3.2) else 0
+    offsets <- if (kind == "mucp") c(-1,1)*(2.6+bar_gap_mm+outline_halfwidth)/2 else 0
     bars <- list()
     add <- function(offset, lower, upper, fill, role) {
       bars[[length(bars)+1L]] <<- data.frame(xmin=offset-1.3,xmax=offset+1.3,
@@ -32,29 +46,34 @@ bbmri_survey_glyphs <- function(counts, kind, scale, device) {
     add(sx, if (kind == "mucp") b else 0, s, "#326aab", "so2")
     if (kind == "mucp") add(sx,0,b,"#d55e00","shared")
     add(sx,0,d,NA_character_,"directory")
-    labels <- data.frame(x=sx,y=max(d,s)*scale+3,text=paste(s,"of",d),stringsAsFactors=FALSE)
+    clearance <- height/2+0.5
+    labels <- data.frame(x=sx,y=max(d,s)*scale+clearance,text=paste(s,"of",d),stringsAsFactors=FALSE)
     if (kind == "mucp") {
-      labels <- rbind(labels,data.frame(x=offsets[[1]],y=m*scale+3,text=as.character(m)),
-        data.frame(x=offsets,y=-3,text=c("M","S")))
+      labels <- rbind(labels,data.frame(x=offsets[[1]],y=m*scale+clearance,text=as.character(m)),
+        data.frame(x=offsets,y=-clearance,text=c("M","S")))
       # A small total may extend horizontally into its taller neighbouring bar.
       for(j in 1:2) {
-        half <- (bbmri_survey_text_width(labels$text[[j]])+1)/2
+        half <- diff(bbmri_survey_label_box(labels$text[[j]],0,0,label_pt)[1:2])/2
         neighbours <- vapply(bars,function(bar)
           labels$x[[j]]-half < bar$xmax && labels$x[[j]]+half > bar$xmin,logical(1))
         top <- max(vapply(bars[neighbours],function(bar) bar$upper*scale,numeric(1)))
-        labels$y[[j]] <- max(labels$y[[j]],top+3)
+        labels$y[[j]] <- max(labels$y[[j]],top+clearance)
       }
       # Put the two totals on separate levels if their measured extents intersect.
-      if (diff(offsets) < (bbmri_survey_text_width(labels$text[[1]]) +
-                          bbmri_survey_text_width(labels$text[[2]])+2)/2 + 0.5 &&
-          abs(labels$y[[1]]-labels$y[[2]]) < 4) labels$y[[1]] <- max(labels$y[1:2])+4
+      first <- bbmri_survey_label_box(labels$text[[1]],labels$x[[1]],labels$y[[1]],label_pt)
+      second <- bbmri_survey_label_box(labels$text[[2]],labels$x[[2]],labels$y[[2]],label_pt)
+      if(bbmri_survey_boxes_overlap(first,second,gap=0.25))
+        labels$y[[1]] <- max(labels$y[1:2])+height+0.25
     }
-    labels <- rbind(labels,data.frame(x=0,y=if (kind=="mucp") -7 else -4,text=row$country))
-    widths <- vapply(labels$text,bbmri_survey_text_width,numeric(1))
-    box <- c(min(labels$x-widths/2,-5)-1,max(labels$x+widths/2,5)+1,
-             min(labels$y)-2.1,max(labels$y)+2.1)
+    labels <- rbind(labels,data.frame(x=0,y=if(kind=="mucp") -clearance-height-0.5 else -clearance,text=row$country))
+    boxes <- t(vapply(seq_len(nrow(labels)),function(j)
+      bbmri_survey_label_box(labels$text[[j]],labels$x[[j]],labels$y[[j]],label_pt),numeric(4)))
+    box <- c(min(boxes[,1],vapply(bars,function(bar) bar$xmin,numeric(1)))-0.5,
+             max(boxes[,2],vapply(bars,function(bar) bar$xmax,numeric(1)))+0.5,
+             min(boxes[,3],0)-0.5,
+             max(boxes[,4],vapply(bars,function(bar) bar$upper*scale,numeric(1)))+0.5)
     list(country=row$country,anchor=c(x,y),x=x,y=y,box=box+c(x,x,y,y),
-         bars=do.call(rbind,bars),labels=labels,scale=scale,
+         bars=do.call(rbind,bars),labels=labels,scale=scale,label_pt=label_pt,
          outside=isTRUE(row$outside),bounds=if (isTRUE(row$outside)) c(196,240,15,122) else c(0,195,15,122))
   })
 }
@@ -204,7 +223,10 @@ bbmri_survey_anchor_data <- function(panel,cfg,layout,country_codes) {
   else bbmri_country_anchor_df(panel$countries,panel$crs,label_codes=country_codes)
 }
 
-bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list()) {
+bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list(),
+                             labels=TRUE,label_pt=NULL,bar_gap_mm=0.4) {
+  if(!labels && (!percentage || kind!="so2")) stop("Label-free rendering requires an SO2 percentage map")
+  if(is.null(label_pt)) label_pt <- if(kind=="so2") 4.5 else 2.7
   device <- c(width=240,height=135)
   panels <- bbmri_survey_country_panels(layout,cfg,device)
   anchors <- data.frame(country=counts$country,x=rep(218,nrow(counts)),y=rep(100,nrow(counts)),
@@ -232,14 +254,13 @@ bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list
   }
   counts <- merge(counts,anchors,by="country",sort=FALSE)
   maximum <- max(c(1,counts$directory_count,counts$so2_count,if (kind=="mucp") counts$mucp_count else 0))
-  groups <- bbmri_survey_glyphs(counts,kind,28/maximum,device)
+  groups <- if(labels) bbmri_survey_glyphs(counts,kind,28/maximum,device,label_pt,bar_gap_mm) else list()
   if (percentage) for (i in seq_along(groups)) {
     group <- groups[[i]]; row <- counts[counts$country==group$country,,drop=FALSE]
     text <- paste0(group$country," ",if(is.na(row$so2_percent)) "N/A" else paste0(round(row$so2_percent),"%"))
-    width <- bbmri_survey_text_width(text)
     group$bars <- group$bars[FALSE,,drop=FALSE]
     group$labels <- data.frame(x=0,y=0,text=text)
-    group$box <- c(group$x-width/2-1,group$x+width/2+1,group$y-2.5,group$y+2.5)
+    group$box <- bbmri_survey_label_box(text,group$x,group$y,label_pt)+c(-0.5,0.5,-0.5,0.5)
     groups[[i]] <- group
   }
   reserved <- list(c(0,240,0,15),c(0,240,122,135))
@@ -248,7 +269,7 @@ bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list
   if (length(panels)>1) for (p in panels[-1]) reserved[[length(reserved)+1L]] <-
     c(p$box[[1]],p$box[[1]]+p$box[[3]],p$box[[2]],p$box[[2]]+p$box[[4]])
   placed <- bbmri_place_survey_glyphs(groups,device,reserved)
-  if(any(anchors$outside)) grid::grid.text("Outside extent",x=grid::unit(218,"mm"),y=grid::unit(119,"mm"),
+  if(labels && any(anchors$outside)) grid::grid.text("Outside extent",x=grid::unit(218,"mm"),y=grid::unit(119,"mm"),
     gp=grid::gpar(fontsize=9,fontfamily="sans",fontface="bold"))
   for (g in placed) {
     if (!g$outside && sum((g$anchor-c(g$x,g$y))^2)>4) grid::grid.lines(
@@ -264,10 +285,11 @@ bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list
     for (i in seq_len(nrow(g$labels))) {
       x <- grid::unit(g$x+g$labels$x[[i]],"mm")
       y <- grid::unit(g$y+g$labels$y[[i]],"mm")
-      grid::grid.rect(x=x,y=y,width=grid::unit(bbmri_survey_text_width(g$labels$text[[i]])+1,"mm"),
-        height=grid::unit(3.8,"mm"),gp=grid::gpar(fill="#FFFFFFE6",col=NA))
+      bounds <- bbmri_survey_label_box(g$labels$text[[i]],0,0,label_pt)
+      grid::grid.rect(x=x,y=y,width=grid::unit(diff(bounds[1:2]),"mm"),
+        height=grid::unit(diff(bounds[3:4]),"mm"),gp=grid::gpar(fill="#FFFFFFE6",col=NA))
       grid::grid.text(g$labels$text[[i]],x=x,y=y,
-        gp=grid::gpar(fontsize=9,fontfamily="sans",col="#111111"))
+        gp=grid::gpar(fontsize=label_pt,fontfamily="sans",col="#111111"))
     }
   }
   title <- if(percentage) "SO2 responses relative to Directory inventory (%)" else
@@ -287,12 +309,13 @@ bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list
   outside <- paste(anchors$country[anchors$outside],collapse=", ")
   notes <- paste0("Inventory: ",audit$scope %||% "unknown","; country unknown: SO2 ",
     audit$unknown_so2 %||% 0," / MuCP ",audit$unknown_mucp %||% 0,
-    if(nzchar(outside)) paste0("; outside-extent callouts: ",outside) else "")
+    if(nzchar(outside)) paste0("; outside extent: ",outside) else "")
   grid::grid.text(paste(strwrap(notes,width=150),collapse="\n"),x=grid::unit(4,"mm"),y=grid::unit(3,"mm"),
     just="left",gp=grid::gpar(fontsize=8,fontfamily="sans"))
   list(boxes=lapply(placed,function(g) unname(g$box)),collision_count=0,
        reserved_boxes=reserved,
-       countries=as.list(vapply(placed,function(g) g$country,character(1))))
+       countries=as.list(sort(counts$country)),labels_visible=labels,label_pt=label_pt,
+       bar_gap_mm=if(kind=="mucp") bar_gap_mm else NULL)
 }
 
 `%||%` <- function(a,b) if(is.null(a)) b else a

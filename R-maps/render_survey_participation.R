@@ -28,7 +28,8 @@ main <- function() {
   outputs <- list()
   for(key in manifest$figure_keys) {
     layout <- if(grepl("-oec-",key,fixed=TRUE)) "oec" else "bbmri-members"
-    percentage <- endsWith(key,"-percentage")
+    percentage <- grepl("-percentage",key,fixed=TRUE)
+    labels <- !endsWith(key,"-no-labels")
     diagnostics <- list()
     for(format in c("pdf","png")) {
       path <- file.path(stage,paste0(key,".",format))
@@ -37,7 +38,9 @@ main <- function() {
       diagnostics[[format]] <- tryCatch(bbmri_survey_draw(counts,args$kind,layout,cfg,percentage,
         list(scope=jsonlite::fromJSON(file.path(bundle,"directory-inventory.json"))$scope,
              unknown_so2=manifest$counts$unknown_country$so2_count,
-             unknown_mucp=manifest$counts$unknown_country$mucp_count)),finally=grDevices::dev.off())
+             unknown_mucp=manifest$counts$unknown_country$mucp_count),labels=labels,
+        label_pt=manifest$render_spec$label_pt,
+        bar_gap_mm=manifest$render_spec$bar_gap_mm %||% 0.4),finally=grDevices::dev.off())
     }
     outputs[[key]] <- list(pdf=paste0(key,".pdf"),png=paste0(key,".png"),
       pdf_sha256=hash(file.path(stage,paste0(key,".pdf"))),png_sha256=hash(file.path(stage,paste0(key,".png"))),
