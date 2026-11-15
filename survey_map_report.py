@@ -95,6 +95,7 @@ def map_report_fragment(assets) -> tuple[str, dict[str, bytes]]:
     if conflicts:
         caption += f" {conflicts} shared matches have unresolved countries and no country segment."
     for i, (key, path) in enumerate(assets.figures.items()):
+        figure_caption = ("OEC: BBMRI-ERIC member and observer countries only. " if "-oec-" in key else "") + caption
         relative = f"{TOKEN}/{key}.pdf"
         figures[relative] = path.read_bytes()
         output.extend([r"\clearpage", r"\begin{landscape}", r"\thispagestyle{plain}"])
@@ -102,7 +103,7 @@ def map_report_fragment(assets) -> tuple[str, dict[str, bytes]]:
             output.append(r"\phantomsection\addcontentsline{toc}{section}{Survey participation maps}")
         output.extend([r"\begingroup\setlength{\parskip}{0pt}",
             rf"\noindent\includegraphics[width=240mm,height=135mm,keepaspectratio]{{\detokenize{{{relative}}}}}\par",
-            r"\smaller[2]\noindent " + _tex(caption) + r"\par\endgroup", r"\end{landscape}"])
+            r"\smaller[2]\noindent " + _tex(figure_caption) + r"\par\endgroup", r"\end{landscape}"])
     return "\n".join(output), figures
 
 

@@ -34,6 +34,15 @@ not run R. Without `--directory-inventory`, it freezes the configured Directory
 inventory using shared cache/authentication options. Reusing that file gives both
 map families identical denominators without another connection.
 
+OEC maps show survey data only for BBMRI-ERIC member and observer countries,
+using the membership list in `nncontacts.py` frozen during preparation. Other
+countries (including the UK and France) may remain as neutral geographic
+background, without bars, country labels, percentage shading or callouts.
+The standard `bbmri-members` layout continues to show all countries. Full source
+counts remain in the bundle and report; this is a map-only selection. The
+device audits list displayed and excluded countries separately. Re-export and
+render bundles after membership changes.
+
 Default Directory scope is active biobanks. `-w` includes withdrawn inventory;
 `--only-withdrawn` selects withdrawn inventory only. These options change the
 denominator, not the respondents. Supply matching schema/withdrawn options when

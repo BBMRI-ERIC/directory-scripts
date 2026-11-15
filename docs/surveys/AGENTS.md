@@ -18,6 +18,10 @@ These rules apply to the root survey CLI, its SO2/MuCP helpers, survey mappings 
   themselves; only owned identifiable constituent biobanks may count after
   decomposition/deduplication. Reuse full matching inventories, not selected
   combined cohorts, and preserve identical source-bound SO2 grouping across maps.
+- OEC participation maps show data only for member/observer countries frozen from
+  `nncontacts.py`; preserve all countries in standard maps and source evidence.
+  Apply the OEC scope to bars, labels, percentage fills/scales and callouts, and
+  audit displayed/excluded countries separately on both output devices.
 - Keep map preparation, external R rendering and report inclusion separate.
   Reports must validate supplied source/file hashes and collision evidence without
   opening Directory or R. Stage portable binary companions transactionally with

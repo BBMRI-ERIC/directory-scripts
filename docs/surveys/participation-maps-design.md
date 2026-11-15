@@ -6,6 +6,10 @@ Branch: `survey-analysis`; commits and pushes require separate authorization.
 ## Agreed Requirements
 
 - Support the existing `bbmri-members` and OEC geographic layouts.
+- OEC participation data is limited to BBMRI-ERIC member/observer countries,
+  frozen from `nncontacts.py`. Other countries may remain as neutral context,
+  without data bars, labels, percentage shading or callouts. Standard maps and
+  the complete underlying survey evidence retain every country.
 - Include maps in their respective SO2 descriptive and MuCP-led combined PDFs.
 - Country bars, count labels and country codes must not overlap other countries'
   groups. Nearby countries may use displaced groups with leader lines.
@@ -128,6 +132,10 @@ or silently omit countries. Countries outside the geographic extent use an
 explicitly titled outside-extent panel with the same bars and scale. The final
 collision audit must contain zero group/group or group/obstacle intersections;
 otherwise rendering fails and existing outputs remain intact.
+The complete country counts remain in each bundle. Per-figure device audits
+distinguish eligible displayed countries from deliberately excluded non-members;
+both lists are checked against the frozen scope. Apply selection before deriving
+the OEC colour and bar scales, including when country labels are disabled.
 Label-free SO2 percentage variants are included in the PDF for both layouts,
 alongside all four labelled maps. These variants preserve the colour scale
 and counts evidence and explicitly audit the absence of country glyphs.

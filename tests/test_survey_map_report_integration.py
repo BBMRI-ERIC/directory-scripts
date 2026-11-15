@@ -29,7 +29,7 @@ def rendered_bundle(tmp_path):
         visible = not key.endswith("-no-labels")
         row = {"devices": {device: {"collision_count": 0, "boxes": [[2, 12, 20, 30]] if visible else [],
                "countries": ["AT"], "reserved_boxes": [], "labels_visible": visible,
-               "label_pt": 4.5, "bar_gap_mm": None} for device in ("pdf", "png")}}
+               "label_pt": 4.5, "bar_gap_mm": None, "excluded_countries": []} for device in ("pdf", "png")}}
         for ext in ("pdf", "png"):
             path = folder / f"{key}.{ext}"
             path.write_bytes(b"%PDF-fixture" if ext == "pdf" else b"\x89PNG\r\n\x1a\nfixture")
@@ -56,6 +56,7 @@ def test_ready_bundle_replay_and_staleness_are_offline(tmp_path):
     assert len(assets.figures) == 3
     assert "percentage-no-labels.pdf" in fragment
     assert "unresolved" in fragment.lower() and "frozen" in fragment.lower()
+    assert "member and observer countries only" in fragment
     payload["responses_summary"]["source_records"][2]["answers"]["Country"] = "IT"
     with pytest.raises(ValueError, match="changed"):
         load_report_map_assets(payload, folder, "so2")
@@ -98,6 +99,25 @@ def test_label_free_audit_cannot_hide_missing_labelled_countries(tmp_path):
     audit.update(boxes=[], labels_visible=False)
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="omits|duplicates"):
+        load_report_map_assets(payload, folder, "so2")
+
+
+def test_oec_excluded_country_audit_must_match_frozen_scope(tmp_path):
+    """Reject false country exclusions even when the visible-country audit passes.
+
+    Args:
+        tmp_path: Isolated rendered OEC bundle whose omission evidence is altered.
+
+    Returns:
+        None. Country filtering remains explicit and checked on both devices.
+    """
+    from survey_map_report import load_report_map_assets
+    payload, folder = rendered_bundle(tmp_path)
+    manifest_path = folder / "output-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["outputs"]["so2-oec-responses"]["devices"]["pdf"]["excluded_countries"] = ["GB"]
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="excluded-country"):
         load_report_map_assets(payload, folder, "so2")
 
 

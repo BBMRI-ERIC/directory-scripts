@@ -76,6 +76,16 @@ six SO2 maps: the four labelled maps (counts and percentages in both layouts)
 and both label-free percentage maps. Each variant gets its own landscape page
 and is copied into the portable report companion directory.
 
+OEC survey maps restrict data overlays to the member/observer country codes
+frozen from `NNContacts.MEMBER_NODE_CODES` in the input render specification.
+Include `nncontacts.py` in the source hashes. Filter before percentage colouring,
+glyph placement, bar scaling, legends and outside-extent callouts. Non-members
+may remain as neutral background, with no participation data. Standard maps and
+the complete source/count/cohort data are unchanged. Python validates each
+figure's eligible country list and explicit excluded-country audit independently
+for PDF and PNG, including label-free variants. Missing OEC scope requires
+regenerating inputs rather than silently displaying all countries.
+
 Separate shell helpers choose Debian proot in Termux, Windows Rscript.exe in
 Cygwin and native Rscript elsewhere. Preserve argv boundaries, convert Windows
 argument paths, validate kind, propagate failures and never install dependencies

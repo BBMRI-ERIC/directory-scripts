@@ -40,7 +40,9 @@ main <- function() {
              unknown_so2=manifest$counts$unknown_country$so2_count,
              unknown_mucp=manifest$counts$unknown_country$mucp_count),labels=labels,
         label_pt=manifest$render_spec$label_pt,
-        bar_gap_mm=manifest$render_spec$bar_gap_mm %||% 0.4),finally=grDevices::dev.off())
+        bar_gap_mm=manifest$render_spec$bar_gap_mm %||% 0.4,
+        oec_country_codes=unlist(manifest$render_spec$oec_country_codes,use.names=FALSE)),
+        finally=grDevices::dev.off())
     }
     outputs[[key]] <- list(pdf=paste0(key,".pdf"),png=paste0(key,".png"),
       pdf_sha256=hash(file.path(stage,paste0(key,".pdf"))),png_sha256=hash(file.path(stage,paste0(key,".png"))),

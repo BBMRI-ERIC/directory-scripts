@@ -118,6 +118,25 @@ one$so2_percent <- 150
 audit <- bbmri_survey_draw(one,"so2","bbmri-members",list(),percentage=TRUE,labels=FALSE)
 stopifnot(identical(audit$countries,list("AT")),length(audit$boxes)==0,
           identical(audit$labels_visible,FALSE))
+mixed <- one[rep(1,4),,drop=FALSE]
+mixed$country <- c("AT","GB","FR","DK")
+mixed$so2_percent <- c(50,1000,900,NA_real_)
+for(kind in c("so2","mucp")) {
+  audit <- bbmri_survey_draw(mixed,kind,"oec",list(),oec_country_codes=c("AT","DK"))
+  stopifnot(identical(audit$countries,list("AT","DK")),
+            identical(audit$excluded_countries,list("FR","GB")))
+  standard <- bbmri_survey_draw(mixed,kind,"bbmri-members",list(),oec_country_codes=c("AT","DK"))
+  stopifnot(identical(standard$countries,as.list(sort(mixed$country))),
+            length(standard$excluded_countries)==0)
+}
+filtered <- bbmri_survey_counts_for_layout(mixed,"oec",c("AT","DK"))
+stopifnot(identical(filtered$country,c("AT","DK")),max(c(100,filtered$so2_percent),na.rm=TRUE)==100)
+for(visible in c(TRUE,FALSE)) {
+  audit <- bbmri_survey_draw(mixed,"so2","oec",list(),percentage=TRUE,labels=visible,
+                           oec_country_codes=c("AT","DK"))
+  stopifnot(identical(audit$countries,list("AT","DK")),
+            length(audit$boxes)==if(visible) 2 else 0)
+}
 bbmri_survey_country_panels <- original_panels
 grDevices::dev.off(); unlink(file)
 cat("glyph and collision assertions passed\n")

@@ -58,3 +58,31 @@ SO2 PDF has 167 pages with all six maps on pages 10-15. Label-free standard/OEC
 maps were visually inspected on pages 12 and 15. All six companion PDFs match
 the validated source assets byte-for-byte; source/count bindings are unchanged.
 MuCP remains unchanged at 480 pages with its two maps on pages 13-14.
+
+## OEC Membership Scope
+
+Approved correction: OEC maps for both surveys include participation data only
+for BBMRI-ERIC members and observers, not UK/France or other non-members. Keep
+neutral geographic context, full source/count evidence and standard maps.
+
+- Implemented: freeze the shared registry's membership codes and source hash;
+  filter OEC counts before fills, scales, labels, bars and callouts; validate
+  displayed/excluded country lists separately for each device and variant.
+- Regression tests observed RED for missing membership metadata and unfiltered
+  R rendering. Tests also cover observers, standard-map preservation, malformed
+  membership and excluded-country audits.
+- Verified: 106 targeted tests passed (24 existing SyntaxWarnings), including
+  eight real geospatial variants, member/observer filtering on both devices,
+  standard-layout preservation, KOMA page fit and Python documentation contracts.
+  Changed Python compilation and diff checks pass. Independent read-only review
+  requested with Sol 6.1-medium returned no findings.
+- Verified: all eight source maps rendered; all sixteen device audits pass.
+  OEC overlays contain 26 eligible countries and exclude nine others; standard
+  maps retain all 35. Four OEC images were visually inspected, including the
+  label-free variant. Full source counts and inventory bindings remain intact.
+- Verified: both complete PDFs regenerated under the existing filenames: SO2
+  167 pages (maps 10-15, OEC 13-15), MuCP 480 pages (maps 13-14, OEC 14).
+  All four embedded OEC pages were visually inspected and checked for absent
+  GB/FR labels and explicit membership captions. All portable companion PDFs
+  match current source-map bytes, and both reports retain identical full SO2
+  participation and inventory bindings. Source changes remain uncommitted.

@@ -9,6 +9,59 @@ import pytest
 from test_survey_participation import sources, inventory
 
 
+def test_bundle_freezes_shared_member_observer_country_scope(tmp_path):
+    """Freeze OEC eligibility independently of the countries present in responses.
+
+    Args:
+        tmp_path: Isolated map bundle destination.
+
+    Returns:
+        None. Membership comes from the shared registry, excluding GB and FR.
+    """
+    from nncontacts import NNContacts
+    from survey_participation import collect_participation
+    from survey_map_assets import write_map_bundle
+    folder = tmp_path / "maps"
+    write_map_bundle(collect_participation(*sources()), inventory(), folder, kind="so2")
+    manifest = json.loads((folder / "input-manifest.json").read_text())
+    assert manifest["render_spec"].get("oec_country_codes") == sorted(NNContacts.MEMBER_NODE_CODES)
+    assert "nncontacts.py" in manifest["renderer_sources"]
+
+
+def test_only_oec_figures_restrict_audit_countries_without_changing_counts():
+    """Keep non-members in source counts but exclude every OEC data overlay.
+
+    Returns:
+        None. Members and observers survive, including Montenegro and Qatar;
+        non-member/global country rows survive only in standard figure scope.
+    """
+    from nncontacts import NNContacts
+    from survey_map_assets import expected_map_countries
+    countries = ["AT", "GB", "FR", "DK", "ME", "QA", "EU", "US"]
+    manifest = {"counts": {"countries": [{"country": code} for code in countries]},
+                "render_spec": {"oec_country_codes": sorted(NNContacts.MEMBER_NODE_CODES)}}
+    for kind in ("so2", "mucp"):
+        assert expected_map_countries(manifest, f"{kind}-oec-responses") == ["AT", "DK", "ME", "QA"]
+        assert expected_map_countries(manifest, f"{kind}-bbmri-members-responses") == sorted(countries)
+    assert [row["country"] for row in manifest["counts"]["countries"]] == countries
+
+
+@pytest.mark.parametrize("codes", [None, [], ["AT", "AT"], ["at"], ["AUT"], [5]])
+def test_invalid_oec_membership_requires_regeneration(codes):
+    """Reject absent or malformed frozen membership instead of including everyone.
+
+    Args:
+        codes: Invalid member/observer codes supplied in a synthetic manifest.
+
+    Returns:
+        None. OEC publication requires explicit valid membership metadata.
+    """
+    from survey_map_assets import expected_map_countries
+    with pytest.raises(ValueError, match="scope.*regenerate"):
+        expected_map_countries({"counts": {"countries": []},
+                                "render_spec": {"oec_country_codes": codes}}, "so2-oec-percentage")
+
+
 @pytest.mark.parametrize("kind,size,gap", [("so2", 4.5, None), ("mucp", 2.7, 0.4)])
 def test_map_spec_records_requested_physical_label_and_pair_sizes(tmp_path, kind, size, gap):
     """Bind the requested physical typography and pair spacing into rendered assets.

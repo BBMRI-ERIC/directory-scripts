@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
+from nncontacts import NNContacts
 from survey_participation import (build_country_counts, collect_participation, digest,
                                   directory_inventory, participation_binding)
 
@@ -90,6 +91,33 @@ def expected_figures(kind: str, layouts) -> list[str]:
     return [f"{kind}-{layout}-{mode}" for layout in layouts for mode in modes]
 
 
+def expected_map_countries(manifest: dict, key: str) -> list[str]:
+    """Select audited countries using the layout's frozen membership scope.
+
+    Args:
+        manifest: Prepared bundle containing complete country counts and the
+            member/observer country codes frozen from nncontacts.py.
+        key: Validated figure key identifying the OEC or standard layout.
+
+    Returns:
+        Sorted country codes eligible for data overlays in this figure. Standard
+        layouts retain all countries; OEC includes only members and observers.
+
+    Raises:
+        ValueError: If OEC membership metadata is missing or malformed.
+    """
+    countries = sorted(row["country"] for row in manifest["counts"]["countries"])
+    if "-oec-" not in key:
+        return countries
+    codes = manifest.get("render_spec", {}).get("oec_country_codes")
+    if (not isinstance(codes, list) or not codes
+            or any(not isinstance(code, str) or len(code) != 2
+                   or not code.isascii() or not code.isalpha() or not code.isupper() for code in codes)
+            or codes != sorted(set(codes))):
+        raise ValueError("OEC member/observer country scope is invalid; regenerate map inputs")
+    return [code for code in countries if code in codes]
+
+
 def write_map_bundle(participation: dict, inventory: dict, output_dir, *, kind: str,
                      layouts="both", overwrite: bool = False, so2_payload: dict | None = None) -> Path:
     """Transactionally prepare country CSVs and an external-R input manifest.
@@ -129,7 +157,7 @@ def write_map_bundle(participation: dict, inventory: dict, output_dir, *, kind: 
         writer.writerows(counts["countries"])
         (stage / "country-counts.csv").write_text(stream.getvalue(), encoding="utf-8")
         (stage / "directory-inventory.json").write_text(json.dumps(frozen, indent=2) + "\n", encoding="utf-8")
-        sources = ["R-maps/map_config.R", "R-maps/map_common.R",
+        sources = ["nncontacts.py", "R-maps/map_config.R", "R-maps/map_common.R",
                    "R-maps/render_bbmri_members_oec_all.R", "R-maps/render_survey_participation.R",
                    "R-maps/survey_participation_common.R"]
         manifest = {"schema_version": 1, "kind": kind, "layouts": selected, "figure_keys": figures,
@@ -139,7 +167,8 @@ def write_map_bundle(participation: dict, inventory: dict, output_dir, *, kind: 
                     "files": {name: file_hash(stage / name) for name in ("country-counts.csv", "directory-inventory.json")},
                     "render_spec": {"width_mm": 240, "height_mm": 135, "dpi": 300,
                                     "label_pt": 4.5 if kind == "so2" else 2.7,
-                                    "bar_gap_mm": 0.4 if kind == "mucp" else None},
+                                    "bar_gap_mm": 0.4 if kind == "mucp" else None,
+                                    "oec_country_codes": sorted(NNContacts.MEMBER_NODE_CODES)},
                     "renderer_sources": {name: file_hash(ROOT / name) for name in sources if (ROOT / name).exists()}}
         if so2_payload is not None:
             summary = so2_payload["responses_summary"]
@@ -270,11 +299,15 @@ def validate_map_assets(participation: dict | None, assets_dir, *, expected_kind
     figures = {}
     for key in keys:
         record = outputs[key]
+        countries = expected_map_countries(manifest, key)
+        excluded = sorted({row["country"] for row in manifest["counts"]["countries"]} - set(countries))
         if set(record.get("devices", {})) != {"pdf", "png"}:
             raise ValueError("Map device audits must cover both PDF and PNG")
         for audit in record["devices"].values():
-            _validate_device_audit(audit, sorted(row["country"] for row in manifest["counts"]["countries"]),
+            _validate_device_audit(audit, countries,
                                    labels_visible=not key.endswith("-no-labels"))
+            if audit.get("excluded_countries") != excluded:
+                raise ValueError("Map excluded-country audit differs from its membership scope")
             if (audit.get("label_pt") != manifest["render_spec"]["label_pt"]
                     or audit.get("bar_gap_mm") != manifest["render_spec"]["bar_gap_mm"]):
                 raise ValueError("Map device typography/spacing differs from its render specification")

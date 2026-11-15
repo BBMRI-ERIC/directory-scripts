@@ -39,7 +39,9 @@ def test_real_geospatial_bundle_renders_and_validates(tmp_path):
     """
     from test_survey_participation import sources, inventory
     from survey_participation import collect_participation
-    from survey_map_assets import write_map_bundle, validate_map_assets
+    from survey_map_assets import write_map_bundle, validate_map_assets, expected_map_countries
+    import json
+    from survey_participation import digest
     runtime = shutil.which("Rscript")
     if runtime:
         command = [runtime]
@@ -56,13 +58,26 @@ def test_real_geospatial_bundle_renders_and_validates(tmp_path):
     if not (ROOT / "R-maps/cache/natural-earth/10m-admin-0-countries.zip").is_file():
         pytest.skip("Natural Earth country cache missing; first-use network fetch needs operator setup")
     so2, combined = sources()
+    frozen = inventory(7)
+    frozen["biobanks"] += [{"id": "synthetic-GB", "country": "GB"},
+                           {"id": "synthetic-FR", "country": "FR"}]
+    frozen["sha256"] = digest({key: value for key, value in frozen.items() if key != "sha256"})
     for kind in ("so2", "mucp"):
         roster = collect_participation(so2, combined if kind == "mucp" else None)
         folder = tmp_path / kind
-        write_map_bundle(roster, inventory(7), folder, kind=kind, so2_payload=so2)
+        write_map_bundle(roster, frozen, folder, kind=kind, so2_payload=so2)
         result = subprocess.run(command + [str(ROOT / "R-maps/render_survey_participation.R"),
             "--bundle=" + str(folder), "--kind=" + kind], capture_output=True, text=True, timeout=600)
         assert result.returncode == 0, result.stderr
         assets = validate_map_assets(roster, folder, expected_kind=kind)
         assert assets.state == "ready" and len(assets.figures) == (6 if kind == "so2" else 2)
         assert assets.manifest["render_spec"]["label_pt"] == (4.5 if kind == "so2" else 2.7)
+        outputs = json.loads((folder / "output-manifest.json").read_text())["outputs"]
+        for key, record in outputs.items():
+            expected = expected_map_countries(assets.manifest, key)
+            for audit in record["devices"].values():
+                assert audit["countries"] == expected
+                if "-oec-" in key:
+                    assert audit["excluded_countries"] == ["FR", "GB"]
+                else:
+                    assert audit["excluded_countries"] == []

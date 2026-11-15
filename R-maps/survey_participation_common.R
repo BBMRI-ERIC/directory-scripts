@@ -223,10 +223,21 @@ bbmri_survey_anchor_data <- function(panel,cfg,layout,country_codes) {
   else bbmri_country_anchor_df(panel$countries,panel$crs,label_codes=country_codes)
 }
 
+bbmri_survey_counts_for_layout <- function(counts,layout,oec_country_codes=NULL) {
+  if(!layout %in% c("bbmri-members","oec")) stop("Unsupported survey map layout")
+  if(layout=="bbmri-members") return(counts)
+  if(!is.character(oec_country_codes) || !length(oec_country_codes) ||
+     anyNA(oec_country_codes) || any(!grepl("^[A-Z]{2}$",oec_country_codes)) ||
+     anyDuplicated(oec_country_codes)) stop("Invalid OEC membership scope; regenerate map inputs")
+  counts[counts$country %in% oec_country_codes,,drop=FALSE]
+}
+
 bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list(),
-                             labels=TRUE,label_pt=NULL,bar_gap_mm=0.4) {
+                             labels=TRUE,label_pt=NULL,bar_gap_mm=0.4,oec_country_codes=NULL) {
   if(!labels && (!percentage || kind!="so2")) stop("Label-free rendering requires an SO2 percentage map")
   if(is.null(label_pt)) label_pt <- if(kind=="so2") 4.5 else 2.7
+  source_countries <- counts$country
+  counts <- bbmri_survey_counts_for_layout(counts,layout,oec_country_codes)
   device <- c(width=240,height=135)
   panels <- bbmri_survey_country_panels(layout,cfg,device)
   anchors <- data.frame(country=counts$country,x=rep(218,nrow(counts)),y=rep(100,nrow(counts)),
@@ -315,6 +326,7 @@ bbmri_survey_draw <- function(counts,kind,layout,cfg,percentage=FALSE,audit=list
   list(boxes=lapply(placed,function(g) unname(g$box)),collision_count=0,
        reserved_boxes=reserved,
        countries=as.list(sort(counts$country)),labels_visible=labels,label_pt=label_pt,
+       excluded_countries=as.list(sort(setdiff(source_countries,counts$country))),
        bar_gap_mm=if(kind=="mucp") bar_gap_mm else NULL)
 }
 
