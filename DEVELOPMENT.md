@@ -5,6 +5,122 @@ functionality specifications, invariants, code organization, and testing. It
 also serves as the project's functionality-specification mechanism until a
 dedicated specification system replaces it.
 
+## Vocabulary Guidance And Implementation Comparison
+
+The detailed contract is in
+`docs/specifications/2026-11-05-vocabulary-migration-and-miabis-conformance-design.md`.
+`vocabulary-guidance.json` contains immutable evidence, production observations,
+separate software/model/ontology expectations, migration advice, MIABIS bindings,
+structural changes and stable Manual references. Validate it using the versioned
+JSON schema and `vocabulary_guidance.py`. It is neither a vocabulary mirror nor a
+runtime log. Reviewed advice is not automatically official semantic equivalence.
+Expected software release/commit and model/ontology source commits identify the
+development baselines for the QC rules and Manual guidance. Production observations
+are separate evidence, not their authority. Optional software `revision` values
+must be full immutable Git SHAs; legacy guidance may omit them explicitly.
+Changing a production observation must not silently retarget the development
+baseline. Manual edition history records reference commits where recoverable,
+leaving missing historical software/model baselines unrecorded rather than
+inferring them from publication or deployment dates.
+
+`directory.get_directory_metadata_snapshot(...)` must not construct Directory or
+read entity records. The allowlist covers schema/manifest metadata and selected
+references. Caches preserve target/schema identity, retrieval time and channel;
+offline means zero requests. Authentication precedes private schema selection.
+Manifest reads are independent of schema compatibility. Partial refreshes retain
+prior usable references and their original times; software observations have
+their own timestamp and must not imply that cached model/terms were read live.
+Omitted read-only properties remain unknown. Fingerprints compare business
+structure without target-specific runtime IDs or display headings.
+
+`VOC:DeprecatedValue` is an ERROR, read-only for collections and services, with no
+update proposals. Explicit declarations establish deprecation, not an absent name
+or historical mention. Relevant meaning fingerprints gate advice. Unsupported
+paths produce reduced-coverage diagnostics without disabling unrelated checks.
+SERVICE reporting/suppressions do not add service mutation support to the updater.
+
+Print version context once in text, never as repeated entity/XLSX findings.
+Combine differences into WARNING if any known component is older, otherwise INFO
+for newer-only differences; equal versions need no mismatch message. Unknown
+ordering remains unverified. Master release creation, server installation and
+model/ontology migration are separate events. Expected baselines are not minimum
+capability requirements; mismatch alone does not abort QC.
+
+The separate metadata-only conformance command compares complete supported lists,
+including unresolved concepts and extensions. No fuzzy string match proves equal
+meaning, and no ordinary QC plugin audits MIABIS implementation conformance.
+Implementation differences belong in reviewed Manual guidance. Additional data
+rules and network-policy changes need separate approval.
+Linked component attribute lists/cardinalities and scope overviews must actually
+be assessed, not merely downloaded. Preserve reference-source conflicts separately
+from implementation differences. Match observed contents against complete pinned
+source history and unchanged intervals, reporting multiple compatible revisions
+or explicit no-match differences. A structural model match excludes unassessed
+properties and never identifies a deployment commit/date.
+
+The Manual expands advice in `vocabulary-migration-guidance.tex`. Per-entry and
+whole-document fingerprint comments allow `scripts/validate_manual_guidance.py`
+to flag changed advice/sources or missing labels, not certify prose semantics.
+Public links must not imply unpublished sections are available. On Python without
+`imp`, a narrow compatible plugin manager preserves file discovery and IPlugin
+activation without changing Yapsy installations.
+
+## Directory Version API
+
+`directory.get_directory_versions(...)` and
+`directory.compare_directory_versions(expected_software_commit,
+expected_model_commit, ...)` provide metadata-only inspection/comparison.
+`Directory.getVersions(...)` and `Directory.compareVersions(...)` are thin
+conveniences bound to an existing instance's target/schema. Neither constructs
+another Directory nor retains credentials. Private refresh authentication is
+explicit. Transport stays in `directory.py`; generic source/history computation
+lives in `directory_versions.py`, sharing verified source bytes and CSV parsing
+with `vocabulary_sources.py`. Existing QC compatibility reporting is unchanged.
+
+The JSON-compatible result separates software, schema, vocabulary contents,
+observation times/channels, scope, completeness and diagnostics. It never invents
+a model deployment SHA from a content match. Software uses the reported manifest
+commit, resolving short IDs against the fixed upstream repository for comparison.
+Caller expectations are hexadecimal immutable IDs, not branches. Software ancestry
+uses validated GitHub base/head response identity, never dates or SHA ordering.
+
+Model and vocabulary migrations are independent of binary releases. A separate
+model source SHA selects the ERIC/staging model CSV and vocabulary CSVs. All
+business vocabulary properties participate except runtime fields, display order
+and derived inverse references. Normalize references using their declared types
+and EMX2 CSV array quoting; scalar JSON-looking strings remain scalar text.
+Reject duplicate identities and ambiguous populated CSV fields, while permitting
+empty trailing padding. Expected CSV defaults are distinct from unavailable
+observed model flags: missing assessed properties produce unknown, not equality.
+Unexposed model properties and software-generated ontology definitions are
+explicitly unverified. The existing QC fingerprint projection is not broadened
+or reinterpreted by this stricter public comparison API.
+
+The default `ontology_tables=None` discovers model-linked and transitively linked
+reference tables from DirectoryOntologies metadata. Explicit subsets, including
+an empty tuple, cannot establish whole-model equality. Metadata discovery must
+never read entity tables, even if malformed reference metadata names one. Existing
+explicit three-vocabulary metadata callers retain their cache identity. Complete
+discovery caches must include every resolved reference, and incomplete refreshes
+(including failure of a newly added reference) must retain prior complete evidence
+and its original observation time. Manifest freshness is tracked independently.
+
+Comparison statuses are older/equal/newer/diverged/unknown; opposing known model
+directions aggregate as mixed. Unknown components prevent a whole-model direction.
+Narrowed scope exposes only `model_overall.scoped_status`. Direct equality means
+equal assessed contents, not proof of a deployed migration revision. For unequal
+contents, search bounded complete file history, following renames and pagination,
+using an independent immutable history tip (default resolves upstream master only
+when needed). Multiple matching revisions pointing in different directions,
+truncation, missing sources and rate limits remain unknown. Default history cap
+is 100 versions per file; the running binary never bounds model history.
+
+Directory metadata and source bytes have separate integrity-checked caches.
+`offline=True` means zero HTTP calls, even with refresh requested, and preserves
+original observation timestamps. No credentials enter source requests or cache
+payloads. The APIs emit no entity findings; callers own presentation/policy.
+Operator examples and cache/source limitations belong in `docs/libraries.md`.
+
 ## Documentation ownership
 
 Tracked Markdown is shared project documentation, not a personal notebook. Use
@@ -32,6 +148,15 @@ retaining substantive specifications, public attribution and source citations.
 Start from [README.md](README.md) for the documentation index and from
 [`docs/setup.md`](docs/setup.md) for user-facing installation and common CLI
 operation.
+
+## Certificate Bundle Security
+
+Runtime requirements must require `certifi>=2026.10.19` for
+GHSA-6q48-6c7w-9gw2. Do not restore a year-limited compatible-release pin that
+admits the affected CA bundle or prevents future trust-store security updates.
+Deployment remediation also requires upgrading each installed environment or
+rebuilding its image; changing the requirements file alone does not replace an
+already installed bundle. Keep TLS verification enabled.
 
 ## Architecture
 
@@ -140,6 +265,10 @@ operation.
     as observers; retain other classifications. Federated Platform participation
     remains a separate colour overlay, including CY. Keep country-label lists
     current without inventing Directory records or node-marker locations.
+    OEC colour lookup and visible-land selection share the mapping of Natural
+    Earth's `adm0_a3=KOS` to `XK` without changing source identifiers; Kosovo is
+    in the gray group, with explicit member or
+    observer status taking precedence over that fallback in every size variant.
   - Python rare-disease preparation uses `nncontacts.py` member/observer Node
     classification and staging-area parsing. Keep its country set equal to the
     union of the R member and observer lists. EXT-managed biobanks are green
@@ -148,6 +277,27 @@ operation.
   - `bbmri-members-nolabelcountry` and `global-nolabelcountry` reuse their
     `-nolabels` builders with `include_country_labels = FALSE`; keep the default
     enabled for existing callers and include both variants in common exports.
+  - OEC size-dependent styling belongs in `bbmri_oec_scales_for_output(...)`.
+    Normalize symbol/stroke scales by configured export width before blending
+    small and big for medium (`oec_medium_style_blend = 0.5`); keep the endpoint
+    and unsuffixed symbol styles and other map families unchanged. Country
+    polygon outlines, including coasts and inset borders, use big's line scale
+    multiplied by output-width/big-width for every variant. Geography and
+    export dimensions remain independent of this styling. Resolve device-aware
+    anchors at the actual PNG/PDF/SVG physical dimensions (300 dpi conversion),
+    not on a differently sized measurement canvas.
+  - Portuguese archipelagos use shared `portugal_regions` bounds/label anchors
+    in `map_config.R`. Non-OEC country-label generation appends Azores/Madeira
+    labels only when PT labels are enabled and relevant land geometry exists.
+    OEC regional insets clip PT land and biobank points to `mask_bbox`; only
+    those island regions leave the main layer. Country-wide insets such as QA
+    keep their existing whole-country removal and HQ connector. Regional panels
+    require neither node nor biobank records and use `draw_connector = FALSE`;
+    point-frame conversion must preserve empty attribute columns and return
+    zero-length numeric `x`/`y` columns for these valid empty layers.
+    They have text labels independent of node positions. Mainland PT, its node,
+    actual point coordinates, output aspect ratios and membership colours remain
+    unchanged. Test region routing separately from country-wide inset routing.
 - `checks/CollectionContent.py` now owns conservative ORPHA/ICD diagnosis crosswalk completion too when an `OrphaCodes` mapper is loaded: keep exact mappings highest-confidence, allow narrower-to-broader crosswalk fixes only in the accepted direction, and suppress duplicate legacy informational warnings when a newer concrete append fix already covers the same source diagnosis.
 - `warningscontainer.py` should write XLSX cells by actual value type; withdrawn flags may be real booleans in warning/entity listings and must not be forced through string-only worksheet APIs.
   - own reusable logic that can be consumed by multiple scripts or plugins
@@ -283,6 +433,20 @@ Use `CHECK_DOCS` for:
 - business-context explanations that cannot be reconstructed reliably from AST parsing alone
 
 Keep `CHECK_DOCS` aligned with the emitted `DataCheckWarning(...)` calls.
+
+Manual-facing summaries must state the actual accepted ontology categories,
+including any deprecated terms still accepted by the implementation, without
+runtime interpolation placeholders. Regenerate the sibling Data Manager Manual
+from these definitions after changes; review merged overrides, all check IDs,
+attribute references and the compiled PDF. The read-only ID linter writes
+`checks-id-map.json` with `--write-report`; the documentation generator writes
+the check caches, Markdown and TeX but does not refresh that ID report itself.
+See [the synchronization workflow](docs/data-quality.md#regenerating-the-manual).
+Multiple implementation branches may emit the same check ID. The manual's
+Markdown and TeX renderers group identical effective documentation into one
+entry and one anchor, retaining every implementation link. Raw extraction
+records remain separate. Conflicting effective metadata for a repeated ID
+must fail generation rather than silently discard one variant.
 
 ### Warning suppressions
 
@@ -703,6 +867,74 @@ target creation, fact-sheet generation, or source-ID redirect MUST be
 implemented as a separately approved workflow with its own validation and
 human sign-off.
 
+## Node Membership Synchronization
+
+Any edit to Node membership, observer status, or contact configuration in Python
+or R must trigger a cross-language review in the same change, before commit:
+
+1. Inspect `NNContacts.MEMBER_NODE_CODES` and `NODE_TO_EMAILS` in `nncontacts.py`,
+   and `standard_country_groups`, `oec_country_groups`, `fedplat_country_groups`
+   and country-label settings in `R-maps/map_config.R`. `map_common.R` consumes
+   configuration; it is not the country-list definition.
+2. Require exact equality between Python's combined member/observer country set
+   and the union of the standard R member and observer lists. Require standard
+   and OEC lists to agree separately for each status, with disjoint statuses and
+   no member/observer in OEC `gray`. Normalize Montenegro to `ME`, not `MNE`.
+   Keep `EXT`, `EU`, and `IARC` outside country membership.
+3. Review federated-platform overlays without erasing their separate meaning:
+   participating countries may be in `fedplat` instead of the base member color.
+   Review country-name visibility without overriding deliberate label-free
+   variants. Membership changes must not invent Directory records.
+4. Compare membership against `NODE_TO_EMAILS` explicitly. Missing contacts are
+   not missing membership: ask the user for representative email lists, retain
+   the existing escalation fallback until supplied, and report the unresolved
+   coverage. Never guess emails, silently copy another Node's contacts, or
+   remove a legitimate Node to make coverage appear complete. Likewise ask for
+   missing OEC Node coordinates; update both point and HQ-line overlays only
+   with supplied or confirmed information. Do not block correct classification
+   on unavailable contact or coordinate data.
+   Governance-table imports must distinguish active operational/Node records
+   from former and external contacts; concatenate approved active emails and
+   do not infer a Node-routing role for external contacts from country alone.
+   Exclude AoM/FC-only contacts; active MC contacts remain eligible even with
+   additional AoM/FC membership. Steering Committee (SC) membership is an AoM
+   subset, not an independent operational qualification. Exclude strategic-only
+   contacts, including existing mappings identified as strategic-only during
+   review. Do not infer groups for unreviewed legacy
+   contacts. A Node left without operational contacts retains its membership
+   and existing escalation fallback while confirmed contacts are requested.
+   Active Work Programme records also qualify. Evaluate eligibility per record
+   before deduplicating emails: an excluded AoM/FC-only record must not veto a
+   separate eligible active MC record for the same email. Store each eligible
+   email once per country, trimming incidental whitespace.
+   For known aliases reviewed for single-recipient routing, retain an existing
+   address if it is still eligible in the source instead of adding a second
+   address for the same person; otherwise replace it with the approved current
+   address. Multiple addresses for one person require explicit approval.
+   Preserve approved legacy contacts that lack new source evidence rather than
+   treating absence as retirement. Correct malformed email text only after
+   confirmation. Keep bare comma-separated email storage for compatibility;
+   display names are not required to identify a confirmed contact.
+   The November 2026 approved review retains the existing HU/LV aliases,
+   preserves both Slovak contacts, and leaves Sweden in membership with no
+   operational contact mapping. Sweden therefore uses escalation routing until
+   a new operational contact is confirmed; never retain former contacts just
+   to keep contact coverage complete. EU/EXT routing and global escalation
+   recipients are independent of this country-contact refresh.
+5. Run the following from the repository root before committing any affected
+   configuration change. R and `sf` must be available; skipped consistency tests
+   are not a successful gate. Fix discrepancies, rerun, and record results in
+   the commit review. If the runtime is unavailable, report the blocker rather
+   than declaring consistency verified.
+
+```bash
+python3 -m pytest -q tests/test_rmaps_membership.py tests/test_nncontacts.py
+Rscript -e 'source("R-maps/map_config.R"); cfg <- bbmri_map_config(); a <- cfg$standard_country_groups; b <- cfg$oec_country_groups; stopifnot(setequal(a$member, b$member), setequal(a$observer, b$observer), length(intersect(a$member, a$observer)) == 0L, length(intersect(c(a$member, a$observer), b$gray)) == 0L)'
+```
+
+This is a required AI editing/review procedure, not an installed Git hook.
+Operator instructions are in [the map guide](docs/maps.md#updating-node-membership-and-contacts).
+
 ## Coding Style
 
 - Python 3, 4-space indentation, keep existing vim modelines intact.
@@ -727,6 +959,84 @@ human sign-off.
 - For helper entry points that may be called from tests with ad hoc `argparse.Namespace` objects, access optional CLI attributes defensively with `getattr(..., None)` instead of assuming every parser-added attribute is present.
 
 ## Testing
+
+### Geocoding Coordinate Authority
+
+`geocoding.py` is the guarded standalone CLI; `geocoding_utils.py` owns local
+validation, source resolution, cache provenance, research packets and statistics.
+Reuse `Directory`, `cli_common` and `geojsonutils`. Importing geocoding modules
+must not parse arguments, open caches or request data. Operators use `docs/maps.md`.
+
+- Apply existing INI OR filters and name/ID/node exclusions before all coordinate
+  sources, research requests and counts. Preserve feature properties and withdrawn scope.
+- Precedence is manual always; usable supplied Directory pair; applicable manual
+  conditional; current-address geocoding or (only without a street) accepted
+  institution research; coarse address fallback; explained unresolved. Research
+  cannot override a supplied pair or any street, even when street lookup fails.
+- Policies are `always`, `missing-coordinates` and `missing-location`. The last
+  requires both missing/unusable supplied coordinates and missing street/address;
+  city/postcode do not count as street. Research uses only `missing-location`.
+- Each explicit local JSON file is authoritative and complete. Unknown versions,
+  kinds, fields, policies/statuses, duplicate keys/IDs and invalid/non-finite
+  coordinates fail before requests/output. Omitted files authorize no entries.
+  Cache records cannot resurrect removed or unresolved/ambiguous entries.
+- The local schema is `schemas/geocoding-locations-v1.schema.json`; runtime
+  validation requires no new dependency. Resolved research requires a supported
+  address, coordinates, evidence, confidence and request binding. Ambiguous and
+  unresolved entries may omit coordinates/address and never supply positions.
+- Context fingerprints bind exact ID and whitespace-normalized institution,
+  biobank/research country, contact address country, city and postcode. Address
+  queries use contact country independently of the biobank grouping country.
+  Internal contact IDs can locate proven-compatible
+  legacy query entries, but never appear in research packets. Fresh address keys
+  use actual field values; biobank fallback keys bind the full current address.
+  Research cache use additionally requires the current snapshot's exact entry.
+- Check cached query variants before live calls, most-specific first. No
+  bank-level shortcut may beat a more-specific compatible query cache entry.
+  Persist stable negatives, not service outages. No startup probe, AI API, cache purge
+  or request solely to enrich statistics. Retain effective retry/rate limits;
+  do not activate the previously unreachable TLS-verification bypass.
+- Address-geocoding acceptance requires returned city/locality-or-better
+  evidence, not just detailed query fields. Never issue country-only queries
+  or accept country/state/county/unverified matches as positions. Explicit coarse
+  provider types override misleading child address fields. Search rank alone
+  does not qualify postcodes/natural features; a city-rank administrative feature,
+  explicit local place type, or returned locality context must support acceptance.
+  Request provider address details. V3 address records retain result metadata and
+  are revalidated on reuse. Old records without precision evidence cannot bypass
+  necessary validation; leave them on disk and perform real needed lookups.
+  This is a locality threshold, not a metric accuracy guarantee. Directory,
+  manual and accepted institution coordinates retain their explicit authority.
+- Structured results retain one winning source, successful channel, query fields,
+  reason and evidence. Count selected biobanks once; address cache/API counts
+  describe successes, not attempts. Query specificity is not positional accuracy.
+  Warm institution caches remain AI-derived. Supplementary institution counts
+  group names/countries using case/whitespace only, not locations or fuzzy matching.
+- Optional Markdown includes only eligible missing-location targets, full current
+  catalogue, exact bindings, schema and invented example. Organizational text is
+  untrusted JSON data; omit personal contacts. Carry unchanged/out-of-scope entries
+  forward without re-research so external output is a complete replacement snapshot.
+- Research instructions MUST bind biobank-name lookup to the supplied country,
+  including when juridical_person is missing or a placeholder. Require evidence
+  of country agreement for identity, address and coordinates; copying the input
+  country is insufficient. Conflicts remain ambiguous/unresolved; missing country
+  requires independent identity evidence. Do not silently substitute foreign
+  headquarters. This is a researcher check, not importer boundary validation.
+  Street-level representative institutional locations are sufficient; do not
+  demand exact buildings, laboratories or specimen storage rooms. Require an
+  explicit approximation/precision explanation, retaining the city/locality
+  minimum and prohibitions on unsupported centroids or guessed institutions/sites.
+- Empty legacy INI coordinate sections remain valid; nonempty sections require
+  exact-ID manual migration with policy always. Other INI behavior remains active.
+  Rename the executable and update callers, retaining hidden argument aliases,
+  not a wrapper. Validate aliases before requests; stage outputs, roll back failed
+  publication and retain backups if restoration fails. Close caches on every exit.
+
+Regression gates cover current addresses/coordinates defeating old caches,
+snapshot removal/omission, every policy, INI scope, research ambiguity and full
+carry-forward, summary reconciliation, coordinate formats, caller/help contracts,
+path aliases and failed publication/rollback. Use fake geocoders and temporary
+outputs rather than live requests or user reports.
 
 Exporter tests must direct every generated artifact to `tmp_path` and run
 default-output paths in an isolated working directory. Never let an in-process

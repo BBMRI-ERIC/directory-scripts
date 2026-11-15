@@ -38,6 +38,7 @@ For survey CLI, helpers, mappings and tests on this branch, also read
 
 ## Design Principles
 - `directory.py` is the single abstraction for Directory API access. Keep it lean, well documented, and the sole location for shared API calls.
+- Implementation conformance tools must use the metadata-only Directory API, never construct `Directory` or fetch entity records. Software releases and model/ontology migrations are independent; preserve separate observations and usable caches. QC compatibility is one non-blocking text message per run (WARNING for known older components, INFO for newer-only differences), never a repeated entity/XLSX finding. See the vocabulary contracts in `DEVELOPMENT.md`.
 - Modularize cross-cutting concerns into focused helpers (for example `warningscontainer.py`, `customwarnings.py`, `nncontacts.py`, `orphacodes.py`).
 - Avoid duplicating API logic in scripts; import and reuse the shared modules instead.
 - Use assertive runtime validation for assumptions that depend on input/data/configuration; raise clear exceptions instead of relying on `assert` for runtime safety.
@@ -46,8 +47,10 @@ For survey CLI, helpers, mappings and tests on this branch, also read
 - Do not emit `CTR:CrossBiobankReuse` for a contact when the same contact already gets `CTA:CrossBiobankInstitutionContact`; the weaker INFO must not duplicate the stronger WARNING for the same entity. Shared cross-institution or multi-owner biobank-contact patterns should stay INFO-only.
 - Write-capable maintenance CLIs should import `DirectorySession` from the local `directory_session_compat.py` wrapper around `molgenis_emx2_pyclient.Client`; do not import the removed legacy `molgenis_emx2.directory_client...` package path directly.
 - `nncontacts.py` is the single source of truth for BBMRI node contacts, member-node classification, staging-area parsing, and non-member/global area detection; do not re-encode that logic elsewhere.
+- When either Python Node configuration or R country membership is edited, reconcile `NNContacts.MEMBER_NODE_CODES` with `standard_country_groups` and `oec_country_groups` in `R-maps/map_config.R` in the same change. Review `NODE_TO_EMAILS` separately and ask for missing representative emails; never invent contacts or infer membership from email availability. Before committing such changes, complete the non-skipped consistency checks in [DEVELOPMENT.md](DEVELOPMENT.md#node-membership-synchronization).
+- Node notification recipients must follow the operational-contact rules in `DEVELOPMENT.md`: exclude former, AoM/FC/SC-only and strategic-only contacts, honor approved alias/legacy exceptions, and retain membership plus escalation fallback when no operational contact is confirmed.
 - Keep permitted non-country staging prefixes (currently `EXT`, `EU`, `IARC`) and staging-prefix-to-schema expectations in `nncontacts.py`; checks and tools such as `ValidateIDs` and `collection-factsheet-descriptor-updater.py` must use that shared configuration rather than hardcoding `EXT` rules locally.
-- New map-rendering work in `R-maps/` should treat `geocoding_2022.py` output as
+- New map-rendering work in `R-maps/` should treat `geocoding.py` output as
   the primary GeoJSON input and must not hardcode machine-specific legacy
   Tilemill installation paths; keep external overlays
   explicit/configurable.
@@ -102,6 +105,7 @@ For survey CLI, helpers, mappings and tests on this branch, also read
 - Prefer small, composable helpers over copy-pasted query logic; factor common code into modules.
 
 ## Operational Notes
+- Geocoding must evaluate current INI exclusions and current manual/research snapshots before cached positions. Institution results require missing coordinates and street; removed entries, absent research files and newly added streets must never be bypassed by caches. See the geocoding specification in DEVELOPMENT.md.
 - XLSX inputs are typically read with pandas; ensure `openpyxl` is installed for `read_excel` compatibility.
 - Directory API access requires network access; account for this when running in sandboxed environments.
 - When deriving NN from IDs, the common pattern is `ID:XX_...` (XX can be multi-letter like `EXT`).

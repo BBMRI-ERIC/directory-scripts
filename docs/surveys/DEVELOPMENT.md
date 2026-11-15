@@ -4,6 +4,29 @@ These contracts supplement [shared architecture](../../DEVELOPMENT.md).
 Operator workflows live in [SO2](so2.md), [MuCP](mucp.md) and [UpSet](upsets.md).
 Shared cache and quality contracts remain in [Directory cache scope](../../DEVELOPMENT.md#directory-cache-scope).
 
+## Upstream Synchronization
+
+`survey-analysis` is an additive SO2/MuCP extension of `master`. Shared Directory
+access, QC, exporters, geocoding, dependency/security updates and core map helpers
+follow `master`; the branch boundary separates survey tooling, not shared versions.
+
+At the beginning of survey development and before final integration validation,
+refresh `origin/master` and merge any missing commits into `survey-analysis`.
+Preserve owned local work in a scoped checkpoint first; unrelated changes and
+private artifacts stay untouched. Use merge history, not destructive resets or
+rewriting published commits. Verify the fetched upstream commit is an ancestor
+of the resulting branch and run core and survey regression tests. Shared files
+should match upstream unless an explicitly documented survey integration hook
+is necessary. Survey-only configuration/specifications stay in `docs/surveys/`.
+
+Develop shared fixes on `master` where practical, then bring them here. A shared
+fix first identified here is transferred individually to `master`; the complete
+survey branch is never merged back. Publishing still requires user authorization.
+An offline/unavailable remote is recorded with the last observed upstream commit,
+not reported as current. This is a maintainer workflow: survey CLIs do not fetch
+Git, merge branches or require network access for ordinary offline reporting.
+Operator commands are in [the maintenance guide](README.md#maintenance).
+
 ### Participation maps
 
 `survey_participation.py` owns source-bound participation identity/counting, not
@@ -56,6 +79,10 @@ if restoration fails. Existing OEC geometry exclusions, clipping, north cap,
 content framing and inset frames are reused without fake points or HQ overlays.
 Close malformed legacy polygon rings and make survey geometries valid in memory
 before GEOS clipping/anchor operations, preserving holes, islands and source files.
+Reuse upstream regional-inset masks for Azores/Madeira: remove just their geometry
+from the main panel, not the whole country. Keep Portugal's country-level bar and
+label anchored on its mainland; regional inset geometry never overwrites that
+anchor or adds another response total.
 Use configured standard-layout label seeds; OEC uses its already-clipped geometry.
 Pack off-map country groups deterministically from the panel edge, not around one
 shared anchor, and reserve a visible outside-extent heading. Serialize output

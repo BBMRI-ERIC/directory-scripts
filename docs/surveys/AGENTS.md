@@ -2,6 +2,15 @@
 
 These rules apply to the root survey CLI, its SO2/MuCP helpers, survey mappings and survey tests. Read [DEVELOPMENT.md](DEVELOPMENT.md) for full contracts and [root guardrails](../../AGENTS.md) for shared rules.
 
+- `survey-analysis` extends current `master`; it is not a fork of the shared
+  Directory/QC framework. At the start of survey development and before final
+  integration validation, fetch and merge available `origin/master` updates into
+  this branch. Preserve local work first, keep published history intact, and
+  validate core plus survey tests. Never merge this whole branch into `master`.
+  Keep shared fixes upstream and survey-specific adaptations here. Record an
+  unavailable remote instead of claiming synchronization; normal CLIs never
+  fetch Git automatically. See the upstream synchronization specification.
+
 - `survey-so2-directory.py` is a one-off analysis CLI for the SO2 Datafication survey, but it must still reuse `directory.py`, shared auth/schema CLI conventions, and qcheck-style `EntityFixProposal` export semantics. Keep the survey-to-Directory mapping in editable JSON (`survey-mappings/so2_2025_directory_mapping.json`), resolve respondents conservatively (explicit biobank/collection IDs first, then certain/approximate institution-name mapping), and do not report all Directory biobanks missing from the survey. WSI consistency is necessarily indirect until the Directory has a dedicated WSI field: analyze only generic imaging metadata and unstructured text, and keep survey-driven update proposals limited to supported structured biobank/collection fields rather than free-text rewrites.
 - Survey respondent matching should normalize bare biobank IDs to canonical `bbmri-eric:ID:...` form, keep invalid explicit IDs as diagnostic notes instead of aborting resolution, and use institution aliases/acronyms plus accent-insensitive typo-tolerant matching on names and IDs (for example `CHUV` -> `bbmri-eric:ID:CH_CHUV`) before giving up as missing.
 - `survey-so2-directory.py` also relies on an editable survey-question to strategic-objective mapping JSON (`survey-mappings/so2_2025_question_to_strategic_objectives.json`) derived from the SO2 work-programme PPTX; keep strategic-objective tags in the findings JSON so the PDF can aggregate findings per SO and per SO/biobank without re-reading the survey workbook.

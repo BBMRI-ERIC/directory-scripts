@@ -166,10 +166,17 @@ bbmri_survey_country_panels <- function(layout, cfg, canvas_mm) {
   bbox <- if (oec) cfg$oec_bbox else cfg$standard_bbox
   countries <- if (oec) bbmri_assign_oec_country_fill(countries,cfg) else bbmri_assign_standard_country_fill(countries,cfg)
   insets <- if (oec) cfg$oec_insets else list()
-  inset_codes <- unique(unlist(lapply(insets,function(inset) inset$mask_country_codes)))
+  whole_country_insets <- Filter(function(inset) is.null(inset$mask_bbox),insets)
+  inset_codes <- unique(unlist(lapply(whole_country_insets,function(inset) inset$mask_country_codes)))
   main <- countries[!countries$iso_a2 %in% inset_codes,,drop=FALSE]
   projected_bbox <- NULL
   if(oec) {
+    regional_insets <- lapply(Filter(function(inset) !is.null(inset$mask_bbox),insets),function(inset) {
+      inset$mask <- bbmri_clip_to_bbox(countries[countries$iso_a2 %in% inset$mask_country_codes,,drop=FALSE],
+                                      inset$mask_bbox)
+      inset
+    })
+    main <- bbmri_oec_remove_inset_regions(main,regional_insets)
     visible <- unique(unlist(cfg$oec_country_groups[c("member","observer","gray")]))
     main <- main[main$iso_a2 %in% visible,,drop=FALSE]
     for(exclusion in cfg$oec_geographic_exclusions) main <- bbmri_exclude_bbox(main,exclusion)
@@ -192,7 +199,7 @@ bbmri_survey_country_panels <- function(layout, cfg, canvas_mm) {
       (projected[["xmax"]]-projected[["xmin"]])/(projected[["ymax"]]-projected[["ymin"]]),195/101)
     panels[[length(panels)+1L]] <- list(id=inset$id,countries=selected,bbox=inset$bbox,crs=crs,
       box=c(fitted$x*195,18+fitted$y*101,fitted$width*195,fitted$height*101),label=inset$label,
-      projected_bbox=NULL,frame=inset$frame)
+      projected_bbox=NULL,frame=inset$frame,regional_inset=!is.null(inset$mask_bbox))
   }
   panels
 }
@@ -218,6 +225,8 @@ bbmri_survey_panel_plot <- function(panel, cfg, percentage, counts) {
 }
 
 bbmri_survey_anchor_data <- function(panel,cfg,layout,country_codes) {
+  # Regional insets repeat country geometry, not country-level response totals.
+  if(isTRUE(panel$regional_inset)) return(data.frame())
   if(identical(layout,"bbmri-members")) bbmri_country_label_df(
     panel$countries,cfg,panel$crs,label_codes=country_codes)
   else bbmri_country_anchor_df(panel$countries,panel$crs,label_codes=country_codes)

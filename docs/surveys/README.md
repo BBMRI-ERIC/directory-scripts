@@ -48,9 +48,29 @@ ordinary reports reuse the committed JSON form manifest.
 
 ## Maintenance
 
-Keep shared fixes on `master` where practical, then merge `master` into
-`survey-analysis` and validate core and survey tests. Never merge the entire
-survey branch back to `master`; transfer genuine shared fixes individually.
+`survey-analysis` follows `master` for all shared functionality, including
+`directory.py`, the QC framework, exporters, geocoding, dependencies and core map
+helpers. Only SO2/MuCP tooling is branch-specific; shared code is not maintained
+as an older parallel version. Refresh at the start of survey development and
+before final integration validation.
+
+Preserve local changes deliberately before merging. With a clean tracked tree:
+
+```sh
+git fetch origin
+git switch survey-analysis
+git merge origin/master
+git merge-base --is-ancestor origin/master HEAD
+```
+
+The last command exits successfully when the fetched `master` is incorporated.
+Resolve conflicts while preserving shared upstream behavior and survey additions,
+then validate both core and survey tests. If fetching is unavailable, record that
+limitation rather than assuming the branch is current. These are maintenance
+commands, not steps automatically run by the reporting CLI.
+
+Keep shared fixes on `master` where practical, then merge them here. Never merge
+the entire survey branch back to `master`; transfer genuine shared fixes individually.
 Detailed survey knowledge belongs here, not in common root documentation.
 Shared architecture and privacy rules remain in
 [root DEVELOPMENT.md](../../DEVELOPMENT.md) and [root AGENTS.md](../../AGENTS.md).

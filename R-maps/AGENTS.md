@@ -30,7 +30,7 @@ pipeline. The current target maps are:
 
 The R code is responsible for rendering plus a small amount of map-specific
 GeoJSON derivation. The base full-Directory point export still starts from
-`geocoding_2022.py`.
+`geocoding.py`.
 
 ## Legacy Baseline That Still Matters
 
@@ -197,9 +197,9 @@ document.
 
 ## Non-Negotiable Design Decisions
 
-- Keep `geocoding_2022.py` as the GeoJSON producer unless there is an explicit
+- Keep `geocoding.py` as the GeoJSON producer unless there is an explicit
   decision to replace it.
-- `geocoding_2022.py` must stay lazy and cache-backed:
+- `geocoding.py` must stay lazy and cache-backed:
   - no unconditional startup probe against the live geocoder
   - only still-unresolved coordinate cases may hit the live geocoder
   - successful and stable negative geocoder results should be persisted in the
@@ -227,6 +227,11 @@ document.
     renderer-local membership palette.
 - Do not hardcode machine-specific legacy output paths into the renderers.
   External Tilemill-era overlays are passed as explicit inputs.
+- Membership edits must also reconcile `../nncontacts.py` classification and
+  review Node contact coverage. Follow the [Node synchronization contract](../DEVELOPMENT.md#node-membership-synchronization)
+  and pass its checks before commit; ask for unknown emails or Node locations
+  rather than inventing them. Country lists live in `map_config.R`, not
+  `map_common.R`.
 - Rivers must not be rendered in any map variant.
   - This is a shared framework rule, not a renderer-by-renderer preference.
   - Keep the classic/shared base helpers river-free so the omission propagates
@@ -574,7 +579,9 @@ blocked on the answer; that part was faster locally.
   - default `<prefix>.svg` when `svglite` is available
 - Raster exports are generated with fixed physical size plus varying DPI, not
   by changing the physical page size. This is intentional so dots/text stay
-  visually proportional across `small`/`med`/`big`.
+  visually proportional across `small`/`med`/`big`. OEC is the exception: its
+  dedicated saver varies physical page size at 300 dpi. Follow the OEC scaling
+  contract in `../DEVELOPMENT.md` and measure anchors on the actual export canvas.
 - Because raster device math rounds at the pixel level, a configured size can
   occasionally land one pixel off in height on a specific output. Treat that as
   a rendering-device artifact unless it becomes materially visible.

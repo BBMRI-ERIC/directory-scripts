@@ -3,11 +3,14 @@
 """Provide cache-backed access and graph traversal for Directory entities."""
 
 import copy
+import json
 import logging
 import os
 import os.path
+import re
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,6 +20,7 @@ from diskcache import Cache
 from molgenis_emx2_pyclient import Client
 from molgenis_emx2_pyclient.exceptions import NoSuchTableException
 from nncontacts import NNContacts
+from vocabulary_guidance import content_hash
 
 #logging.basicConfig(level=logging.DEBUG)
 log = logging.getLogger("BBMRI Directory")
@@ -152,6 +156,364 @@ def get_directory_ontology_table(
         ) from exc
     finally:
         cache.close()
+
+
+def _metadata_graphql(session: Client, endpoint: str, query: str) -> dict:
+    """Execute one internal metadata query with explicit transport validation.
+
+    Args:
+        session: Open shared EMX2 client whose authentication is already set up.
+        endpoint: Metadata GraphQL endpoint on the selected Directory target.
+        query: Internally constructed schema or manifest query, never user input.
+
+    Returns:
+        The GraphQL data mapping with omitted properties preserved as absent.
+
+    Raises:
+        RuntimeError: If GraphQL errors or malformed data prevent safe use.
+    """
+    response = session.session.post(endpoint, json={"query": query}, timeout=60)
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("errors") or not isinstance(payload.get("data"), dict):
+        raise RuntimeError(f"Directory metadata query failed: {payload.get('errors', 'missing data')}")
+    return payload["data"]
+
+
+def _metadata_reference_scope(model: dict, ontology_model: dict) -> tuple[str, ...]:
+    """Find referenced vocabularies and their transitive local ontology parents.
+
+    Args:
+        model: Entity schema metadata; only DirectoryOntologies links are roots.
+        ontology_model: Reference-schema metadata providing the allowed tables.
+
+    Returns:
+        Sorted reachable table names, including missing declarations so that
+        callers can report incomplete coverage instead of silently skipping them.
+    """
+    from directory_versions import reference_scope
+    return reference_scope(model, ontology_model)
+
+
+def get_directory_metadata_snapshot(
+    *,
+    directory_url: Optional[str] = None,
+    schema: str = "ERIC",
+    ontology_tables: Optional[tuple[str, ...]] = (),
+    refresh: bool = False,
+    offline: bool = False,
+    username: Optional[str] = None,
+    password: Optional[str] = None,
+    token: Optional[str] = None,
+    include_ontology_metadata: bool = False,
+) -> dict:
+    """Read schema/reference metadata without loading Directory entity records.
+
+    Args:
+        directory_url: Base URL, defaulting to public production; part of cache identity.
+        schema: Entity schema whose model metadata is inspected, not its records.
+        ontology_tables: Explicit reference tables, or None to discover all reachable
+            vocabularies and transitive parents from reference-schema metadata.
+        refresh: Attempt a live replacement even when a valid cached envelope exists.
+        offline: Forbid all network activity, even with refresh requested.
+        username: Optional account name used with password before schema selection.
+        password: Optional credential paired with username; never stored in cache.
+        token: Optional EMX2 session token; never stored in cache.
+        include_ontology_metadata: Include reference-schema declarations even for
+            explicit subsets; false preserves existing callers' cache identity.
+
+    Returns:
+        Independently owned JSON-compatible envelope with observed model, reference
+        rows, manifest, original retrieval time, current channel and content hashes.
+        A failed refresh may return cache_fallback with its diagnostic.
+        Partial inputs are explicit in schema_error/reference_errors and complete;
+        manifest_retrieved_at can differ from the model/reference retrieved_at.
+        A partial refresh does not discard previously usable cached references.
+
+    Raises:
+        ValueError: If non-reference reads or incomplete credentials are requested.
+        RuntimeError: If neither a safe cached envelope nor live metadata is available.
+    """
+    from molgenis_emx2_pyclient import graphql_queries
+
+    allowed = {"DataCategories", "ServiceTypes", "ServiceCategories"}
+    blocked = {"Biobanks", "Collections", "Services", "Studies", "Persons", "Contacts", "Networks", "CollectionFacts"}
+    if ontology_tables is not None and (
+        not isinstance(ontology_tables, (tuple, list)) or any(
+            not isinstance(table, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", table)
+            or table in blocked for table in ontology_tables
+        )
+    ):
+        raise ValueError("Metadata reads permit only reference ontology table names")
+    if not token and bool(username) != bool(password):
+        raise ValueError("Metadata credentials require both username and password")
+    base_url = (directory_url or "https://directory.bbmri-eric.eu").rstrip("/")
+    tables = None if ontology_tables is None else tuple(sorted(set(ontology_tables)))
+    identity = {"target": base_url, "schema": schema, "tables": tables}
+    if include_ontology_metadata:
+        identity["ontology_metadata"] = True
+    key = content_hash(identity)
+    with Cache(_repo_cache_dir("data-check-cache", "directory-metadata-v1")) as cache:
+        cached = cache.get(key)
+        if cached is not None and not _valid_metadata_cache(cached, base_url, schema, tables):
+            log.warning("Ignoring invalid cached Directory metadata; reference fingerprints or identity do not agree.")
+            cached = None
+        if cached is not None and (offline or not refresh):
+            return _metadata_cached_result(cached, cache.get(f"manifest:{base_url}"), "cache")
+        if offline:
+            raise RuntimeError(f"No cached metadata for {base_url}/{schema}; offline mode forbids a live read")
+        if schema != "ERIC" and not (token or (username and password)):
+            raise ValueError("Private schema metadata requires credentials or a token")
+        try:
+            kwargs = {"token": token} if token else {}
+            with Client(base_url, **kwargs) as session:
+                if username and password:
+                    session.signin(username, password)
+                session.set_schema(schema)
+                manifest_error = None
+                try:
+                    manifest = _metadata_graphql(session, f"{base_url}/api/graphql",
+                                                 graphql_queries.version_number()).get("_manifest", {})
+                    if not isinstance(manifest, dict):
+                        raise RuntimeError("Server manifest is not a metadata object")
+                    cache[f"manifest:{base_url}"] = {"server_manifest": manifest,
+                        "retrieved_at": datetime.now(timezone.utc).isoformat()}
+                except Exception as exc:
+                    manifest = {}
+                    manifest_error = str(exc)
+                schema_error = None
+                try:
+                    model = _metadata_graphql(session, f"{base_url}/{schema}/api/graphql",
+                                              graphql_queries.list_schema_meta()).get("_schema")
+                    if not isinstance(model, dict) or not isinstance(model.get("tables"), list):
+                        raise RuntimeError("Directory schema metadata is missing its tables")
+                except Exception as exc:
+                    model = {"tables": []}
+                    schema_error = str(exc)
+                ontologies = {}
+                reference_errors = {}
+                ontology_model = None
+                resolved_tables = tables
+                if tables is None or include_ontology_metadata or set(tables) - allowed:
+                    try:
+                        ontology_model = _metadata_graphql(session, f"{base_url}/DirectoryOntologies/api/graphql",
+                                                          graphql_queries.list_schema_meta()).get("_schema")
+                        if not isinstance(ontology_model, dict) or not ontology_model.get("tables"):
+                            raise RuntimeError("Reference schema metadata is unavailable or empty")
+                        allowed = {table["name"] for table in ontology_model["tables"]}
+                    except Exception as exc:
+                        ontology_model = {"tables": []}
+                        allowed = set()
+                        reference_errors["__discovery__"] = str(exc)
+                    if tables is None:
+                        resolved_tables = _metadata_reference_scope(model, ontology_model)
+                if resolved_tables:
+                    for table in resolved_tables:
+                        try:
+                            if table not in allowed or table in blocked or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", table):
+                                raise RuntimeError(f"Reference table {table} is not declared in DirectoryOntologies metadata")
+                            session.set_schema("DirectoryOntologies")
+                            frame = session.get(table=table, as_df=True)
+                            if not isinstance(frame, pd.DataFrame) or "name" not in frame.columns:
+                                raise RuntimeError(f"Reference table {table} has no term names")
+                            names = frame["name"].tolist()
+                            if any(not isinstance(name, str) or not name for name in names) or len(names) != len(set(names)):
+                                raise RuntimeError(f"Reference table {table} has missing or duplicate term names")
+                            ontologies[table] = json.loads(frame.to_json(orient="records"))
+                        except Exception as exc:
+                            reference_errors[table] = str(exc)
+                missing_previous = cached is not None and (
+                    (schema_error and cached.get("schema_metadata", {}).get("tables"))
+                    or any(table in cached.get("ontologies", {}) for table in reference_errors)
+                    or ("__discovery__" in reference_errors and cached.get("complete"))
+                    or (cached.get("complete") and bool(reference_errors))
+                )
+                if missing_previous:
+                    result = _metadata_cached_result(cached, cache.get(f"manifest:{base_url}"), "cache_fallback")
+                    result["refresh_error"] = "; ".join(filter(None, [schema_error, *reference_errors.values()]))
+                    log.warning("Partial metadata refresh; retaining the previous usable references: %s", result["refresh_error"])
+                    return result
+                result = {
+                    "format_version": 1, "target": base_url, "schema": schema,
+                    "retrieved_at": datetime.now(timezone.utc).isoformat(), "channel": "live",
+                    "server_manifest": manifest, "schema_metadata": model, "ontologies": ontologies,
+                    "reference_errors": reference_errors,
+                    "complete": not schema_error and not reference_errors,
+                    "content_hashes": {"schema": content_hash(model), **{
+                        table: content_hash(sorted(rows, key=lambda row: row["name"]))
+                        for table, rows in ontologies.items()
+                    }},
+                }
+                if manifest_error:
+                    result["manifest_error"] = manifest_error
+                if ontology_model is not None:
+                    result["ontology_schema_metadata"] = ontology_model
+                    result["resolved_ontology_tables"] = list(resolved_tables or ())
+                    result["content_hashes"]["ontology_schema"] = content_hash(ontology_model)
+                if schema_error:
+                    result["schema_error"] = schema_error
+                if manifest:
+                    result["manifest_retrieved_at"] = cache[f"manifest:{base_url}"]["retrieved_at"]
+                cache[key] = result
+                return copy.deepcopy(result)
+        except Exception as exc:
+            if cached is not None:
+                result = _metadata_cached_result(cached, cache.get(f"manifest:{base_url}"), "cache_fallback")
+                result.update(channel="cache_fallback", refresh_error=str(exc))
+                log.warning("Metadata refresh failed; reusing cached reference: %s", exc)
+                return result
+            raise RuntimeError(f"Unable to read metadata for {base_url}/{schema}; no cached copy: {exc}") from exc
+
+
+def _metadata_cached_result(cached: dict, manifest_record: Optional[dict], channel: str) -> dict:
+    """Return prior usable references with independently observed software identity.
+
+    Args:
+        cached: Earlier metadata envelope; its reference retrieval time is preserved.
+        manifest_record: Optional newer server manifest with its own observation time.
+        channel: Current reference access channel, cache or cache_fallback.
+
+    Returns:
+        Independent envelope retaining reference evidence and any available separately
+        timestamped software observation. Does not modify or overwrite the cache.
+    """
+    result = copy.deepcopy(cached)
+    result["channel"] = channel
+    if (isinstance(manifest_record, dict) and isinstance(manifest_record.get("server_manifest"), dict)
+            and isinstance(manifest_record.get("retrieved_at"), str)):
+        result["server_manifest"] = copy.deepcopy(manifest_record["server_manifest"])
+        result["manifest_retrieved_at"] = manifest_record["retrieved_at"]
+    return result
+
+
+def _valid_metadata_cache(record: Any, target: str, schema: str, tables: Optional[tuple[str, ...]]) -> bool:
+    """Validate the local cache envelope and its observed-content fingerprints.
+
+    Args:
+        record: Trusted-local-cache value whose structure may be stale or corrupted.
+        target: Normalized Directory URL required by the current request.
+        schema: Schema identity required by the current request.
+        tables: Requested references or None for metadata-driven discovery;
+            entity payloads are never validated here.
+
+    Returns:
+        True only for a supported, identity-matching envelope with intact hashes.
+        This is cache-integrity validation, not strict validation of live entity data.
+    """
+    try:
+        if (not isinstance(record, dict) or record.get("format_version") != 1
+                or record.get("target") != target or record.get("schema") != schema
+                or not isinstance(record.get("server_manifest"), dict)
+                or not isinstance(record.get("schema_metadata"), dict)
+                or not isinstance(record["schema_metadata"].get("tables"), list)
+                or not isinstance(record.get("ontologies"), dict)
+                or (tables is not None and not set(record["ontologies"]).issubset(tables))):
+            return False
+        if tables is None or "ontology_schema_metadata" in record:
+            ontology_model = record["ontology_schema_metadata"]
+            if record["content_hashes"]["ontology_schema"] != content_hash(ontology_model):
+                return False
+            scope = _metadata_reference_scope(record["schema_metadata"], ontology_model) if tables is None else tables
+            if tuple(record["resolved_ontology_tables"]) != tuple(scope) or not set(record["ontologies"]).issubset(scope):
+                return False
+            if record.get("complete") and set(record["ontologies"]) != set(scope):
+                return False
+        elif record.get("complete") and set(record["ontologies"]) != set(tables):
+            return False
+        if datetime.fromisoformat(record["retrieved_at"]).tzinfo is None:
+            return False
+        if record["content_hashes"]["schema"] != content_hash(record["schema_metadata"]):
+            return False
+        for table, rows in record["ontologies"].items():
+            if not isinstance(rows, list) or record["content_hashes"][table] != content_hash(sorted(rows, key=lambda row: row["name"])):
+                return False
+        return True
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+def get_directory_versions(
+    *, directory_url: Optional[str] = None, schema: str = "ERIC",
+    ontology_tables: Optional[tuple[str, ...]] = None, refresh: bool = True,
+    offline: bool = False, username: Optional[str] = None,
+    password: Optional[str] = None, token: Optional[str] = None,
+) -> dict:
+    """Inspect independently evidenced software, schema and vocabulary versions.
+
+    Args:
+        directory_url: Directory base URL, defaulting to public production.
+        schema: Entity schema whose reference/model metadata is inspected.
+        ontology_tables: None for reachable vocabulary discovery, a tuple for
+            an explicitly limited scope, or an empty tuple for schema only.
+        refresh: Attempt live inspection; retain usable cached evidence on failure.
+        offline: Forbid all HTTP requests and preserve original observation times.
+        username: Optional account used before private schema selection.
+        password: Optional password paired with username; never cached.
+        token: Optional session token; never cached or forwarded to GitHub.
+
+    Returns:
+        Independent structured version evidence with provenance, fingerprints and
+        scope. A model content fingerprint is not an installed model commit.
+
+    Raises:
+        ValueError: If reference names or credentials are invalid.
+        RuntimeError: If neither live nor cached metadata is available.
+    """
+    from directory_versions import version_report
+    snapshot = get_directory_metadata_snapshot(directory_url=directory_url, schema=schema,
+        ontology_tables=ontology_tables, refresh=refresh, offline=offline,
+        username=username, password=password, token=token, include_ontology_metadata=True)
+    return version_report(snapshot, scope_complete=ontology_tables is None)
+
+
+def compare_directory_versions(
+    expected_software_commit: str, expected_model_commit: str, *,
+    directory_url: Optional[str] = None, schema: str = "ERIC",
+    ontology_tables: Optional[tuple[str, ...]] = None, refresh: bool = True,
+    offline: bool = False, username: Optional[str] = None,
+    password: Optional[str] = None, token: Optional[str] = None,
+    source_cache_dir: Optional[Path] = None, history_tip: Optional[str] = None,
+    max_history_versions: int = 100,
+) -> dict:
+    """Compare software ancestry and independent schema/vocabulary source contents.
+
+    Args:
+        expected_software_commit: Full/short hexadecimal software baseline commit.
+        expected_model_commit: Separate model/vocabulary source commit to assess.
+        directory_url: Directory base URL; defaults to public production.
+        schema: Entity schema whose metadata is read, never its entity records.
+        ontology_tables: None for all reachable vocabularies; a tuple explicitly
+            narrows coverage and cannot establish whole-model equality.
+        refresh: Refresh Directory metadata and any required moving history tip.
+        offline: Forbid Directory and GitHub requests; require existing caches.
+        username: Optional account used only for Directory authentication.
+        password: Optional paired Directory password; never cached.
+        token: Optional Directory session token; never sent to GitHub.
+        source_cache_dir: Upstream source-response cache, separate from entity data.
+        history_tip: Optional fixed source-history bound, independent of software;
+            default resolves upstream master only if historical inference is needed.
+        max_history_versions: Positive per-file history cap; truncated scans yield
+            unknown rather than an unsupported older/newer conclusion.
+
+    Returns:
+        Structured software, schema and per-vocabulary comparisons with older,
+        equal, newer, diverged or unknown states and a conservative model aggregate.
+        Mixed schema/vocabulary directions are explicit; no warnings are printed.
+
+    Raises:
+        ValueError: If commit inputs, limits, reference names or credentials are invalid.
+        RuntimeError: If live/cached Directory metadata is unavailable; unavailable
+            GitHub/source evidence instead produces unknown component comparisons.
+    """
+    from directory_versions import compare_version_report, validate_comparison_request
+    validate_comparison_request(expected_software_commit, expected_model_commit, history_tip, max_history_versions)
+    snapshot = get_directory_metadata_snapshot(directory_url=directory_url, schema=schema,
+        ontology_tables=ontology_tables, refresh=refresh, offline=offline,
+        username=username, password=password, token=token, include_ontology_metadata=True)
+    return compare_version_report(snapshot, expected_software_commit, expected_model_commit,
+        source_cache_dir=source_cache_dir or Path(_repo_cache_dir("data-check-cache", "directory-version-sources")),
+        refresh=refresh, offline=offline, history_tip=history_tip,
+        max_history_versions=max_history_versions, scope_complete=ontology_tables is None)
+
 
 class Directory:
     """Provide a cache-first, read-only Directory snapshot and its relationship graphs.
@@ -1027,6 +1389,52 @@ class Directory:
             The base URL selected during construction.
         """
         return self.__directoryURL
+
+    def _version_options(self, options: dict) -> dict:
+        """Bind metadata options to this instance without retaining credentials.
+
+        Args:
+            options: Caller-provided version API options, copied before modification.
+
+        Returns:
+            Options with the configured target/schema, preserving explicit auth.
+
+        Raises:
+            ValueError: If an override conflicts with the configured target/schema.
+        """
+        result = dict(options)
+        for name, expected in (("directory_url", self.getDirectoryUrl()), ("schema", self.getSchema())):
+            if result.get(name) is not None and result[name] != expected:
+                raise ValueError(f"Version inspection must use the configured {name}")
+            result[name] = expected
+        return result
+
+    def getVersions(self, **options) -> dict:
+        """Inspect versions on this instance's configured Directory target/schema.
+
+        Args:
+            **options: get_directory_versions options excluding conflicting context;
+                private live refresh credentials must be supplied explicitly.
+
+        Returns:
+            Standalone inspection report; no new entity reads or retained credentials.
+        """
+        return get_directory_versions(**self._version_options(options))
+
+    def compareVersions(self, expected_software_commit: str, expected_model_commit: str, **options) -> dict:
+        """Compare this instance's metadata against independent source commits.
+
+        Args:
+            expected_software_commit: Full/short software baseline SHA.
+            expected_model_commit: Separate model/vocabulary baseline SHA.
+            **options: compare_directory_versions options; context must agree with
+                the instance, and live private refresh authentication is explicit.
+
+        Returns:
+            Structured component comparisons without printing or mutating Directory.
+        """
+        return compare_directory_versions(expected_software_commit, expected_model_commit,
+                                          **self._version_options(options))
 
     @staticmethod
     def _is_explicitly_withdrawn(entity: Optional[dict[str, Any]]) -> bool:

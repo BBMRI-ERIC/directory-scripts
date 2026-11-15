@@ -20,6 +20,32 @@ if(requireNamespace("sf",quietly=TRUE)) {
   plain <- bbmri_country_anchor_df(fixed,3857,label_codes="NO")
   oec <- bbmri_survey_anchor_data(list(countries=fixed,crs=3857),cfg,"oec","NO")
   stopifnot(identical(oec$x,plain$x),identical(oec$y,plain$y))
+  saved_command_args <- commandArgs
+  commandArgs <- function(trailingOnly=FALSE) if(trailingOnly) saved_command_args(TRUE) else
+    paste0("--file=",file.path(root,"R-maps","render_survey_participation.R"))
+  source(file.path(script_dir,"render_bbmri_members_oec_all.R"))
+  commandArgs <- saved_command_args
+  rectangle <- function(x,y) sf::st_polygon(list(rbind(
+    c(x,y),c(x+.2,y),c(x+.2,y+.2),c(x,y+.2),c(x,y))))
+  fixture <- sf::st_sf(iso_a2=c("PT","QA","ES"),adm0_a3=c("PRT","QAT","ESP"),
+    name=c("Portugal","Qatar","Spain"),
+    geometry=sf::st_sfc(sf::st_multipolygon(list(unclass(rectangle(-9,39)),
+      unclass(rectangle(-25.5,37.5)),unclass(rectangle(-17,32.7)))),
+      rectangle(51,25),rectangle(-4,40),crs=4326))
+  saved_loader <- bbmri_load_countries
+  bbmri_load_countries <- function(...) fixture
+  panels <- bbmri_survey_country_panels("oec",cfg,c(width=240,height=135))
+  stopifnot("PT" %in% panels[[1]]$countries$iso_a2)
+  mainland <- sf::st_as_sf(data.frame(x=-8.9,y=39.1),coords=c("x","y"),crs=4326)
+  stopifnot(any(lengths(sf::st_intersects(sf::st_transform(mainland,sf::st_crs(panels[[1]]$countries)),
+                                         panels[[1]]$countries))>0))
+  for(id in c("azores","madeira")) {
+    panel <- panels[[which(vapply(panels,function(p) p$id==id,logical(1)))]]
+    stopifnot("PT" %in% panel$countries$iso_a2,
+              nrow(bbmri_survey_anchor_data(panel,cfg,"oec","PT"))==0)
+  }
+  stopifnot(nrow(bbmri_survey_anchor_data(panels[[1]],cfg,"oec","PT"))==1)
+  bbmri_load_countries <- saved_loader
 }
 device <- c(width = 240, height = 135)
 file <- tempfile(fileext = ".pdf")

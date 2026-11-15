@@ -34,6 +34,94 @@ editors, the
 is used to maintain and synchronize the manual sources; access is restricted to
 authorized collaborators.
 
+### Regenerating The Manual
+
+With both repositories cloned side by side, run from the manual repository:
+
+```bash
+python3 scripts/lint_check_ids.py --write-report
+python3 scripts/generate_checks_docs.py --checks-dir ../directory-scripts/checks
+latexmk -pdf -xelatex BBMRI-ERIC-Directory-Data-Manager-Manual.tex
+```
+
+The first command only reports IDs; inspect its diagnostics rather than using
+`--fix` blindly. It writes `checks-id-map.json`; that report is not produced by
+the documentation generator itself.
+
+Review `checks-cache.json`, `checks-merged.json`, `checks-id-map.json`,
+`CHECKS.md`, `checks-doc.tex`, and the attribute-to-check references in the main
+TeX source. Preserve reviewed overrides, but check that they do not mask changed
+implementation semantics. Inspect the rebuilt PDF and commit the manual sources
+separately from any changes here. Regeneration does not publish a new PDF to
+Zenodo or synchronize Overleaf automatically.
+
+The current collection-category checks use the Directory ontology names
+`Biological samples` and `Clinical dataset`, and recognize `Body image`,
+`Whole slide image`, `Photo image`, and the deprecated `IMAGING_DATA` category
+for imaging. Retired `BIOLOGICAL_SAMPLES` and `MEDICAL_RECORDS` codes no longer
+satisfy those checks; warning identifiers remain unchanged.
+
+## Dataset And Service Vocabulary Changes
+
+`VOC:DeprecatedValue` reports **ERROR** for explicitly deprecated values in
+`Collections.data_categories` and `Services.serviceTypes`. The API may still
+accept them. Services retain their own entity identity, owning Node and owner
+withdrawal scope. This check generates no automatic fixes.
+
+```bash
+python3 data-check.py -v -X qc.xlsx
+python3 data-check.py -v --refresh-vocabulary-reference -X qc.xlsx
+python3 data-check.py --offline-reference -r -X qc.xlsx
+```
+
+`--offline-reference` prohibits network reads for schema/vocabulary references
+only. Entity loading and other remote plugins retain their existing options;
+`-r` disables normal remote-check plugins, not entity retrieval. Reference refresh
+does not purge entity caches. References are cached separately by target/schema/
+tables. `--vocabulary-guidance path/to/guidance.json` selects other reviewed advice.
+
+QC prints code/guidance revisions, reference revisions and available instance
+metadata once. The **QC development baseline** names the software commit and
+model/vocabulary commits used to develop the rules and Manual guidance. These
+references are authoritative for that edition, not claims about the version
+installed on a particular server. The separately labelled **Directory observation**
+describes the instance or cached snapshot being checked. Older guidance without
+a recorded software commit reports that omission explicitly.
+One combined compatibility message is WARNING if any known
+component is older, INFO if differences are newer only, and absent if equal.
+Unknown/divergent versions are unverified. Newer software plus an older model is
+one WARNING. INFO is visible without `-v`. Nothing is repeated per finding or
+in XLSX; unsupported paths have separate reduced-coverage diagnostics, while
+other checks continue.
+
+Master updates produce installable software releases, not automatic installation.
+Data managers apply model/ontology migrations separately; software commit alone
+does not identify live vocabularies. Cached dates are not fresh production checks
+or deployment dates. Guidance is used only when relevant definitions match its
+reviewed fingerprints. Unrelated new terms do not invalidate advice. IMAGING_DATA
+does not justify every image type, and Other does not automatically mean Other
+sample-derived dataset. Absent retired names in old snapshots are reported as
+reference/snapshot uncertainty, not invented deprecation errors. Invalid optional
+guidance suppresses unsupported advice, not independently supported checks.
+Local diagnostics support `--suppress-validation-warnings`.
+
+Details belong in the Manual's **Recent changes and migration guidance** section.
+Use the [public Manual DOI](https://zenodo.org/doi/10.5281/zenodo.2583446); new
+sections are unavailable publicly until the revised edition is published. Normal
+QC does not run the separate
+[MIABIS implementation comparison](auxiliary-tools.md#directory-and-miabis-comparison).
+
+For Manual maintenance, run this from directory-scripts as well as regenerating
+the check catalogue:
+
+```bash
+python3 scripts/validate_manual_guidance.py \
+  --manual-root ../BBMRI-ERIC-Directory-Data-Manager-Manual
+```
+
+It checks labels, advice fingerprints and overall source/version context. Changed
+fingerprints require prose review; passing does not certify scientific meaning.
+
 ## Running checks
 
 Run the default suite:
