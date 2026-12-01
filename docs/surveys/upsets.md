@@ -2,6 +2,11 @@
 
 ## Purpose
 
+Use locally generated bundles. Keep the assigned figure filenames and use
+regular PDF files, not symlinks. Use an asset directory without braces,
+percent signs, backslashes or carets. A matching checksum detects stale or
+changed output; it does not make an untrusted PDF or R script safe to open.
+
 The SO2 descriptive report can optionally embed pre-rendered UpSet and
 observed-minus-expected intersection-deviation figures. The main
 `describe` command remains the only report-rendering command. R is not a

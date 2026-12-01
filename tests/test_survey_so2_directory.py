@@ -2006,12 +2006,14 @@ def test_survey_so2_export_update_plan_keeps_biobank_and_collection_updates(tmp_
     assert {update["entity_type"] for update in payload["updates"]} == {"BIOBANK", "COLLECTION"}
 
 
-def test_survey_so2_render_report_writes_tex_and_pdf(tmp_path, monkeypatch):
+@pytest.mark.parametrize("use_latexmk", [True, False])
+def test_survey_so2_render_report_writes_tex_and_pdf(tmp_path, monkeypatch, use_latexmk):
     """Verify survey so2 render report writes tex and pdf.
 
     Args:
         tmp_path: Pytest-managed temporary filesystem directory for this test case.
         monkeypatch: Pytest monkeypatch fixture; temporary dependency and environment overrides are undone after the test.
+        use_latexmk: Select latexmk or the direct two-pass XeLaTeX fallback.
 
     Returns:
         None. Verifies survey so2 render report writes tex and pdf.
@@ -2023,11 +2025,11 @@ def test_survey_so2_render_report_writes_tex_and_pdf(tmp_path, monkeypatch):
         "findings": [],
     }
     input_path = tmp_path / "report.json"
-    tex_path = tmp_path / "report.tex"
+    tex_path = tmp_path / "custom-report.tex"
     pdf_path = tmp_path / "report.pdf"
     input_path.write_text(json.dumps(report), encoding="utf-8")
 
-    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/xelatex")
+    monkeypatch.setattr(module.shutil, "which", lambda name: name if use_latexmk or name == "xelatex" else None)
 
     def fake_run(cmd, cwd, check, stdout, stderr, text):
         """Write report.pdf in the compilation directory and mimic empty process stdout.
@@ -2043,6 +2045,9 @@ def test_survey_so2_render_report_writes_tex_and_pdf(tmp_path, monkeypatch):
         Returns:
             The successful fake process result consumed by the external renderer wrapper.
         """
+        assert cmd[-1] == "report.tex"
+        assert "-no-shell-escape" in cmd
+        assert ("-norc" in cmd) == use_latexmk
         Path(cwd, "report.pdf").write_bytes(b"%PDF-1.4\\n")
         class Result:
             """Mimic a completed TeX process with empty captured stdout.

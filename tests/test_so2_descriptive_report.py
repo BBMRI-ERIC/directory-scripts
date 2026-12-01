@@ -2252,6 +2252,25 @@ def rendered_payload():
     return module.render_descriptive_tex(multi_choice_payload(), chart_dir="charts")
 
 
+def test_unsafe_chart_key_is_rejected_before_publication(tmp_path, monkeypatch):
+    """Reject non-portable chart names before handing a path to the compiler.
+
+    Args:
+        tmp_path: Isolated parent of the requested chart directory and TeX output.
+        monkeypatch: Replaces compilation with a sentinel that must not be reached.
+
+    Returns:
+        None. The previous report remains untouched on rejection.
+    """
+    rendered = replace(rendered_payload(), chart_documents={"nested/chart": "unused"})
+    target = tmp_path / "report.tex"
+    target.write_text("original")
+    monkeypatch.setattr(module, "_run_xelatex", lambda *args, **kwargs: pytest.fail("compiler called"))
+    with pytest.raises(module.InputError, match="chart filename"):
+        module.render_descriptive_pdf(rendered, target, None, tmp_path / "charts", overwrite=True)
+    assert target.read_text() == "original"
+
+
 def test_upsets_are_placed_with_single_questions_and_shared_figures_are_referenced():
     """Single figures are local while combined figures remain in one shared section.
 
@@ -2950,6 +2969,7 @@ def test_report_pdf_runs_xelatex_twice_to_resolve_the_table_of_contents(tmp_path
         Returns:
             A successful completed-process result that simulates a XeLaTeX invocation.
         """
+        assert "-no-shell-escape" in command
         calls.append(Path(command[-1]).name)
         output_dir = Path(command[command.index("-output-directory") + 1])
         source = Path(command[-1])

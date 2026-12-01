@@ -4,6 +4,13 @@ These contracts supplement [shared architecture](../../DEVELOPMENT.md).
 Operator workflows live in [SO2](so2.md), [MuCP](mucp.md) and [UpSet](upsets.md).
 Shared cache and quality contracts remain in [Directory cache scope](../../DEVELOPMENT.md#directory-cache-scope).
 
+## Report File Safety
+
+Report publication validates generated chart basenames before staging files.
+UpSet PDFs use the filenames assigned by the registry and cannot be symlinks.
+Survey PDF compilation must disable TeX shell escape and must not interpret a
+user-chosen output filename as a compiler option.
+
 ## Upstream Synchronization
 
 `survey-analysis` is an additive SO2/MuCP extension of `master`. Shared Directory

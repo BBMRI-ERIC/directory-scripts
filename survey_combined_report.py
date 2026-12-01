@@ -2867,6 +2867,8 @@ def publish_combined_outputs(
     """
     del upset_matrices  # The controller owns bundle generation and validation.
     targets = dict(targets)
+    if rendered is not None and targets.get("output_chart_dir") is not None:
+        descriptive.validate_chart_keys(rendered.chart_documents)
     if rendered is not None and rendered.external_figures:
         from survey_map_report import bind_external_figures
         tex_target = targets.get("output_tex") or Path(targets["output_json"]).with_suffix(".tex")

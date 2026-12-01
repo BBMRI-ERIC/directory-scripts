@@ -3796,11 +3796,11 @@ def render_pdf(tex_content: str, tex_path: str | Path, pdf_path: str | Path | No
     pdf_output_path = Path(pdf_path)
     with tempfile.TemporaryDirectory(prefix="survey-so2-tex-") as build_dir:
         build_dir_path = Path(build_dir)
-        build_tex_path = build_dir_path / tex_output_path.name
+        build_tex_path = build_dir_path / "report.tex"
         build_tex_path.write_text(tex_content, encoding="utf-8")
         if latexmk is not None:
             subprocess.run(
-                [latexmk, "-pdfxe", "-interaction=nonstopmode", "-halt-on-error", build_tex_path.name],
+                [latexmk, "-norc", "-pdfxe", "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", build_tex_path.name],
                 cwd=build_dir,
                 check=True,
                 stdout=subprocess.PIPE,
@@ -3810,7 +3810,7 @@ def render_pdf(tex_content: str, tex_path: str | Path, pdf_path: str | Path | No
         else:
             for _ in range(2):
                 subprocess.run(
-                    [xelatex, "-interaction=nonstopmode", "-halt-on-error", build_tex_path.name],
+                    [xelatex, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", build_tex_path.name],
                     cwd=build_dir,
                     check=True,
                     stdout=subprocess.PIPE,

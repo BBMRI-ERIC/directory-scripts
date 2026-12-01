@@ -65,6 +65,24 @@ _BUNDLE_VERSION = "1"
 _MAX_UPSET_LABEL_LENGTH = 52
 
 
+def _figure_path(path: Path) -> str:
+    """Return a path safe for inclusion as a detokenized TeX filename.
+
+    Args:
+        path: Validated regular figure file in the operator's asset directory.
+
+    Returns:
+        Absolute POSIX-style filename, preserving ordinary spaces and Unicode.
+
+    Raises:
+        InputError: A path component could alter TeX tokenization.
+    """
+    value = path.resolve().as_posix()
+    if any(ch in "{}%^\\" or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise InputError("Move the UpSet bundle to a path without TeX control characters")
+    return value
+
+
 def _short_display_label(label: str, maximum: int = _MAX_UPSET_LABEL_LENGTH) -> str:
     """Create a readable bounded UpSet set label while retaining its source prefix.
 
@@ -416,6 +434,8 @@ def validate_upset_asset_bundle(payload: Mapping[str, Any], registry_path: str |
         output_manifest = json.loads((directory / "output-manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise InputError(f"UpSet asset directory lacks readable bundle manifests: {exc}") from exc
+    if not isinstance(input_manifest, dict) or not isinstance(output_manifest, dict):
+        raise InputError("UpSet asset manifests must be JSON objects.")
     definitions = load_upset_registry(registry_path)
     expected_hash = canonical_upset_sha256(payload, definitions)
     if input_manifest.get("bundle_version") != _BUNDLE_VERSION or output_manifest.get("bundle_version") != _BUNDLE_VERSION:
@@ -425,7 +445,9 @@ def validate_upset_asset_bundle(payload: Mapping[str, Any], registry_path: str |
     expected_ids = [definition.definition_id for definition in definitions]
     input_definitions = input_manifest.get("definitions")
     outputs = output_manifest.get("outputs")
-    if not isinstance(input_definitions, list) or not isinstance(outputs, dict) or [item.get("id") for item in input_definitions if isinstance(item, dict)] != expected_ids:
+    if (not isinstance(input_definitions, list) or not isinstance(outputs, dict)
+            or not all(isinstance(item, dict) for item in input_definitions)
+            or [item.get("id") for item in input_definitions] != expected_ids):
         raise InputError("UpSet asset bundle definitions do not match the approved registry.")
     figures: dict[str, UpSetFigure] = {}
     for item in input_definitions:
@@ -434,8 +456,10 @@ def validate_upset_asset_bundle(payload: Mapping[str, Any], registry_path: str |
         if not isinstance(output, dict):
             raise InputError(f"UpSet asset bundle lacks output manifest entry for {definition_id!r}.")
         paths = (item.get("upset_pdf"), item.get("deviation_pdf"))
-        if not all(isinstance(path, str) and Path(path).name == path and path.endswith(".pdf") for path in paths):
+        if paths != (f"{definition_id}-upset.pdf", f"{definition_id}-deviation.pdf"):
             raise InputError(f"UpSet asset bundle has unsafe PDF path for {definition_id!r}.")
+        if any((directory / path).is_symlink() for path in paths):
+            raise InputError("UpSet PDF must not be a symbolic link")
         if output.get("upset_pdf") != paths[0] or output.get("deviation_pdf") != paths[1] or not all((directory / path).is_file() for path in paths):
             raise InputError(f"UpSet asset bundle is incomplete for {definition_id!r}.")
         hashes = (output.get("upset_sha256"), output.get("deviation_sha256"))
@@ -444,8 +468,8 @@ def validate_upset_asset_bundle(payload: Mapping[str, Any], registry_path: str |
         if tuple(sha256((directory / path).read_bytes()).hexdigest() for path in paths) != hashes:
             raise InputError(f"UpSet asset bundle PDF SHA-256 mismatch for {definition_id!r}.")
         figures[definition_id] = UpSetFigure(
-            (directory / paths[0]).resolve().as_posix(),
-            (directory / paths[1]).resolve().as_posix(),
+            _figure_path(directory / paths[0]),
+            _figure_path(directory / paths[1]),
         )
     return ValidatedUpSetAssets("complete", figures)
 
@@ -633,7 +657,11 @@ def validate_matrix_upset_bundle(matrices: Sequence[Mapping[str, Any]], canonica
     if incoming.get("bundle_version") != "2" or outgoing.get("bundle_version") != "2" or incoming.get("analytical_unit") != "unique_selected_biobank":
         raise InputError("Unsupported combined UpSet manifest version/unit")
     expected_ids = [item["id"] for item in matrices if not item.get("omission_reason")]
-    if [item["id"] for item in incoming.get("definitions", [])] != expected_ids:
+    definitions = incoming.get("definitions")
+    outputs = outgoing.get("outputs")
+    if (not isinstance(definitions, list) or not isinstance(outputs, dict)
+            or not all(isinstance(item, dict) for item in definitions)
+            or [item.get("id") for item in definitions] != expected_ids):
         raise InputError("Combined UpSet definition mismatch")
     figures = {}
     by_id = {matrix["id"]: matrix for matrix in matrices}
@@ -651,7 +679,9 @@ def validate_matrix_upset_bundle(matrices: Sequence[Mapping[str, Any]], canonica
         if (definition.get("sets") != matrix["sets"] or definition.get("full_set_labels") != matrix["set_labels"]
                 or definition.get("projection") != matrix["projection"]):
             raise InputError("Combined UpSet set/projection mismatch")
-        output = outgoing.get("outputs", {}).get(definition["id"], {})
+        output = outputs.get(definition["id"])
+        if not isinstance(output, dict):
+            raise InputError("Invalid combined UpSet output entry")
         from survey_combined_intersections import build_intersection_catalogue
         catalogue = build_intersection_catalogue(matrix)
         expected_bars = [{key: bar[key] for key in ("bar_id", "pattern", "count")} for bar in catalogue]
@@ -660,13 +690,14 @@ def validate_matrix_upset_bundle(matrices: Sequence[Mapping[str, Any]], canonica
         paths = []
         for key in ("upset_pdf", "deviation_pdf"):
             name = definition.get(key)
-            if not isinstance(name, str) or Path(name).name != name or not name.endswith(".pdf"):
+            if (not re.fullmatch(r"[a-zA-Z0-9_-]+", definition["id"])
+                    or name != f"{definition['id']}-{key.removesuffix('_pdf')}.pdf"):
                 raise InputError("Unsafe combined UpSet PDF path")
             path = directory / name
             if path.is_symlink() or output.get(key) != name or not path.is_file():
                 raise InputError("Missing or unsafe combined UpSet PDF")
             if sha256(path.read_bytes()).hexdigest() != output.get(key.replace("_pdf", "_sha256")):
                 raise InputError("Combined UpSet PDF hash mismatch")
-            paths.append(path.resolve().as_posix())
+            paths.append(_figure_path(path))
         figures[definition["id"]] = UpSetFigure(*paths)
     return ValidatedUpSetAssets("complete", figures)

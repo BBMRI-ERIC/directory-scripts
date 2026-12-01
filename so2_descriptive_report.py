@@ -1853,7 +1853,12 @@ def _tex_with_links(value: Any) -> str:
     for match in _URL_PATTERN.finditer(text):
         parts.append(_tex(text[cursor:match.start()]))
         url = match.group(0)
-        parts.append(r"\href{\detokenize{" + url + r"}}{link}")
+        if any(c in url for c in "^\\") or any(ord(c) < 32 for c in url):
+            parts.append(_tex(url))
+        elif "%" in url:
+            parts.append(r"\href{" + _tex(url) + r"}{link}")
+        else:
+            parts.append(r"\href{\detokenize{" + url + r"}}{link}")
         cursor = match.end()
     parts.append(_tex(text[cursor:]))
     return "".join(parts)
@@ -3911,7 +3916,7 @@ def _run_xelatex(source: Path, output_dir: Path, passes: int = 1) -> Path:
     pdf = output_dir / f"{source.stem}.pdf"
     for _ in range(passes):
         result = subprocess.run(
-            [compiler, "-interaction=nonstopmode", "-halt-on-error", "-output-directory", str(output_dir), str(source)],
+            [compiler, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "-output-directory", str(output_dir), str(source)],
             cwd=source.parent, capture_output=True, text=True, check=False,
         )
         if result.returncode != 0 or not pdf.is_file():
@@ -4003,6 +4008,23 @@ def _discard_publication_stages(stages: Sequence[Path]) -> None:
         stage.unlink(missing_ok=True)
 
 
+def validate_chart_keys(keys) -> None:
+    """Check that standalone chart stems can only name files in the chosen directory.
+
+    Args:
+        keys: Generated chart identifiers used for temporary and final filenames.
+
+    Returns:
+        None if every key is a portable ASCII basename.
+
+    Raises:
+        InputError: A name is not a single safe filename component.
+    """
+    for key in keys:
+        if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", key):
+            raise InputError("Unsafe chart filename")
+
+
 def render_descriptive_pdf(
     rendered: RenderedDescriptiveReport,
     tex_path: str | Path,
@@ -4031,6 +4053,8 @@ def render_descriptive_pdf(
             publication cannot complete without partial output.
     """
     target_tex = Path(tex_path)
+    if chart_dir is not None:
+        validate_chart_keys(rendered.chart_documents)
     from survey_map_report import bind_external_figures, write_external_figures
     rendered, map_directory_name = bind_external_figures(rendered, target_tex)
     target_maps = target_tex.parent / map_directory_name if map_directory_name else None
