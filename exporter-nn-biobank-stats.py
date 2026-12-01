@@ -19,6 +19,7 @@ from cli_common import (add_directory_auth_arguments, add_directory_schema_argum
                         add_purge_cache_arguments, add_xlsx_output_argument,
                         build_directory_kwargs, build_parser, configure_logging)
 from directory import Directory
+from xlsxutils import add_data_worksheet
 
 log = logging.getLogger(__name__)
 POLICY_VERSION = "1"
@@ -565,7 +566,7 @@ def write_xlsx_report(model: Mapping[str, Any], path) -> None:
             engine_kwargs={"options": {"strings_to_urls": False}},
         ) as writer:
             for node in sorted(model["nodes"]):
-                sheet = writer.book.add_worksheet(sheet_names[node])
+                sheet = add_data_worksheet(writer.book, sheet_names[node])
                 writer.sheets[sheet_names[node]] = sheet
                 _write_node_sheet(writer.book, sheet, model, node)
         os.replace(temporary_file, destination)

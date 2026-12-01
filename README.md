@@ -43,6 +43,9 @@ Run the default quality checks and write an XLSX report:
 python3 data-check.py -X results.xlsx
 ```
 
+Email checks use DNS by default. See the [QC guide](docs/data-quality.md) for
+the optional SMTP server check and how to disable outbound checks.
+
 Export the main Directory entities:
 
 ```bash

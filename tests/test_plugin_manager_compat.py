@@ -3,6 +3,24 @@
 import textwrap
 
 
+def test_bundled_qc_discovery_is_independent_of_cwd(tmp_path, monkeypatch):
+    """Use only the repository plugin directory by default, not process cwd.
+
+    Args:
+        tmp_path: Unrelated working directory with an empty checks directory.
+        monkeypatch: Temporarily changes the current working directory.
+
+    Returns:
+        None. Bundled descriptors remain discoverable outside the checkout.
+    """
+    from pathlib import Path
+    from plugin_manager_compat import BUNDLED_CHECKS
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "checks").mkdir()
+    assert BUNDLED_CHECKS == Path(__file__).resolve().parents[1] / "checks"
+    assert (BUNDLED_CHECKS / "CheckURLs.yapsy-plugin").is_file()
+
+
 def test_discovers_and_activates_declared_plugin(tmp_path):
     """Load only the declared local plugin class and preserve the runner interface.
 

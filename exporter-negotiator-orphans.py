@@ -23,6 +23,7 @@ from cli_common import (
 )
 from directory import Directory
 from nncontacts import NNContacts
+from xlsxutils import add_data_worksheet
 
 QUALITY_LABELS = {'accredited', 'eric'}
 
@@ -500,7 +501,7 @@ if args.outputXLSX:
         ]
         df_nn = df_nn[output_columns].rename(columns=column_map)
         workbook = writer.book
-        ws_summary = workbook.add_worksheet('nn_summary')
+        ws_summary = add_data_worksheet(workbook, 'nn_summary')
         writer.sheets['nn_summary'] = ws_summary
         header_format = workbook.add_format({
             'bold': True,
@@ -616,6 +617,8 @@ if args.outputXLSX:
             width = min(max(longest + 2, 12), 30)
             ws_summary.set_column(col_idx, col_idx, width)
 
+    add_data_worksheet(writer.book, 'negotiator_collection_stats')
+    add_data_worksheet(writer.book, 'biobanks_summary')
     df_output.to_excel(writer, sheet_name='negotiator_collection_stats', index=False)
     df_biobanks.to_excel(writer, sheet_name='biobanks_summary', index=False)
     writer.close()

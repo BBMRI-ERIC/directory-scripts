@@ -487,7 +487,8 @@ def add_remote_check_disable_arguments(
 
     Returns:
         None. Registers `-r/--disable-checks-all-remote` and the extendable
-        `--disable-checks-remote` option.
+        `--disable-checks-remote` option, and an opt-in SMTP greeting check
+        for tools that support remote email checks.
     """
     parser.add_argument(
         "-r",
@@ -505,6 +506,10 @@ def add_remote_check_disable_arguments(
         choices=remote_check_choices,
         help="disable one or more remote checks",
     )
+    if "emails" in remote_check_choices:
+        parser.add_argument("--check-email-smtp", action="store_true",
+                            help="after DNS MX validation, check for a public SMTP greeting on port 25 "
+                                 "(no mailbox or message is sent; disabling email checks takes precedence)")
 
 
 def add_plugin_disable_argument(

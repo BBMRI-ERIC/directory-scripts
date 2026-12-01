@@ -3,6 +3,27 @@
 `data-check.py` is the repository's primary tool. It loads the Directory,
 runs checks from `checks/`, and writes warnings to stdout and optionally XLSX.
 
+QC loads executable plugins from the checkout's own `checks/` directory, not
+from the input or working directory. Remote URL checks connect directly to
+public HTTP/HTTPS destinations on standard ports, verify HTTPS certificates,
+and recheck every redirect. Private links, credential-bearing URLs and
+nonstandard ports are not probed. Each lookup has a 20-second overall deadline;
+disable remote checks with `-r` if outbound traffic is not appropriate.
+Email checks query the domain's DNS mail-exchanger (MX) records by default.
+For a stronger check, run `python3 data-check.py --check-email-smtp` from a
+machine that allows outbound TCP port 25. After a successful MX lookup, QC
+tries the advertised public mail servers in preference order and waits for an
+SMTP service-ready greeting. It sends neither a recipient address nor a message.
+
+A greeting confirms the domain has a reachable mail server; it does not verify
+that a particular mailbox exists. Missing or null MX records produce
+`CTF:EmailUnreachable` (WARNING) and no connection. If DNS times out, the
+result is unknown and QC skips SMTP. If MX records exist but no server greets
+the runner, QC reports `CTF:EmailSmtpUnconfirmed` (INFO): outbound port 25 may
+be blocked locally. Checks are cached by domain rather than repeated per
+contact. `--disable-checks-remote emails` or `-r` disables **both** network
+steps even with `--check-email-smtp`; local checks still run.
+
 ## Data-quality framework and Data Manager Manual
 
 The executable framework in this repository and the published

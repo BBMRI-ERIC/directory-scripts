@@ -5,6 +5,23 @@ functionality specifications, invariants, code organization, and testing. It
 also serves as the project's functionality-specification mechanism until a
 dedicated specification system replaces it.
 
+## Security Boundaries
+
+QC must discover executable plugins relative to its installed checkout. Keep
+authentication secrets out of logs, including optional-table cache backfills.
+URL probes must pin a vetted public IP while preserving hostname validation,
+revalidate each redirect, and bound total wall time including DNS. Remote
+email checks default to DNS MX lookup. Only `--check-email-smtp` may proceed
+from a usable MX record to a greeting on TCP port 25. Check both IPv4 and IPv6
+answers for each MX before connecting to a pinned public address; never send
+SMTP commands or mailbox details. Try MX hosts in preference order within a
+15-second SMTP-stage budget. Cache DNS separately from SMTP so a DNS-only
+result cannot satisfy the stronger check. Missing or null MX is a warning;
+failure to confirm a greeting is informational, not evidence against the
+mailbox. Disabling remote email checks overrides the SMTP option.
+Treat exported spreadsheet strings as data, including array-formula syntax;
+only exporter-designated HTTP(S) columns may produce active links.
+
 ## Vocabulary Guidance And Implementation Comparison
 
 The detailed contract is in

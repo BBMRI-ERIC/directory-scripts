@@ -3,9 +3,128 @@
 import networkx as nx
 import pandas as pd
 import pytest
+import logging
+import traceback
+from unittest.mock import MagicMock
 
 import directory as directory_module
 from directory import Directory, get_directory_ontology_table
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_failed_auth_diagnostics_do_not_repeat_credentials(monkeypatch, tmp_path, caplog, cached):
+    """Keep SDK sign-in diagnostics private on both initial fetch and quality backfill.
+
+    Args:
+        monkeypatch: Replaces the Directory client with a simulated failing sign-in.
+        tmp_path: Isolated cache and working directory.
+        caplog: Captures application and SDK logs at debug level.
+        cached: Whether a complete core snapshot survives the failed authentication.
+
+    Returns:
+        None. No supplied secret appears in emitted logs or the user-facing traceback.
+    """
+    from diskcache import Cache
+    marker = "synthetic-private-diagnostic"
+    monkeypatch.chdir(tmp_path)
+    if cached:
+        with Cache("data-check-cache/directory-ERIC") as cache:
+            for key in ("biobanks", "collections", "contacts", "networks", "facts"):
+                cache[key] = []
+    def fail(username, password):
+        """Simulate a server echo in the client log and exception.
+
+        Args:
+            username: Synthetic account used for the call.
+            password: Synthetic secret echoed by the fixture.
+
+        Returns:
+            None. No value is returned because this fixture always raises.
+
+        Raises:
+            RuntimeError: Always, as for a failed sign-in.
+        """
+        logging.getLogger("Molgenis EMX2 Pyclient").error("%s: %s", username, password)
+        raise RuntimeError(password)
+    client = MagicMock()
+    client.return_value.__enter__.return_value.signin.side_effect = fail
+    monkeypatch.setattr(directory_module, "Client", client)
+    caplog.set_level(logging.DEBUG)
+    if cached:
+        Directory(username="account", password=marker)
+        assert "Unable to backfill" in caplog.text
+    else:
+        with pytest.raises(RuntimeError) as failed:
+            Directory(username="account", password=marker)
+        assert marker not in "".join(traceback.format_exception(failed.value))
+    assert marker not in caplog.text
+
+
+@pytest.mark.parametrize("stage", ["construct", "signout"])
+def test_token_client_diagnostics_are_private(monkeypatch, tmp_path, caplog, stage):
+    """Contain SDK diagnostics for the entire token-authenticated client lifecycle.
+
+    Args:
+        monkeypatch: Installs a simulated SDK client that logs remote error details.
+        tmp_path: Isolated Directory cache root.
+        caplog: Debug-level application and client logs.
+        stage: Whether the SDK fails at construction or context-manager exit.
+
+    Returns:
+        None. Neither emitted log records nor the rendered exception disclose the token.
+    """
+    monkeypatch.chdir(tmp_path)
+    caplog.set_level(logging.DEBUG)
+    marker = "synthetic-token-diagnostic"
+    client = MagicMock()
+    session = client.return_value.__enter__.return_value
+    session.get.return_value = pd.DataFrame()
+    def fail(*args, **kwargs):
+        """Log an SDK error and simulate authentication or teardown failure.
+
+        Args:
+            *args: Ignored client or context-manager arguments.
+            **kwargs: Ignored SDK keyword arguments, including any token.
+
+        Returns:
+            None. No value is returned because this fixture always raises.
+        """
+        logging.getLogger("Molgenis EMX2 Pyclient").error("Server diagnostic: %s", marker)
+        raise RuntimeError(marker)
+    if stage == "construct":
+        client.side_effect = fail
+    else:
+        client.return_value.__exit__.side_effect = fail
+    monkeypatch.setattr(directory_module, "Client", client)
+    # A complete snapshot can legitimately survive a teardown failure.
+    try:
+        Directory(token=marker)
+    except RuntimeError as err:
+        assert marker not in "".join(traceback.format_exception(err))
+    assert marker not in caplog.text
+
+
+@pytest.mark.parametrize("target", ["https://test:synthetic-secret@example.test", "https://example.test:bad-port"])
+def test_reject_credential_bearing_directory_target(monkeypatch, tmp_path, caplog, target):
+    """Reject URL credentials before opening a client, logging, or caching the target.
+
+    Args:
+        monkeypatch: Installs a recording client and an isolated working directory.
+        tmp_path: Temporary cache root.
+        caplog: Captures diagnostics for a synthetic credential.
+        target: Malformed base URL which must be rejected before constructing a client.
+
+    Returns:
+        None. URL configuration errors do not disclose the original value.
+    """
+    client = MagicMock()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(directory_module, "Client", client)
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(ValueError) as rejected:
+        Directory(directory_url=target)
+    assert "synthetic-secret" not in str(rejected.value) + caplog.text
+    client.assert_not_called()
 
 
 def _make_directory_stub():
@@ -1204,13 +1323,14 @@ def test_quality_info_api_rejects_invalid_scope():
 
 
 @pytest.mark.parametrize("skip_dag", [False, True])
-def test_directory_authenticates_before_setting_private_schema(monkeypatch, tmp_path, skip_dag):
+def test_directory_authenticates_before_setting_private_schema(monkeypatch, tmp_path, skip_dag, caplog):
     """Verify directory authenticates before setting private schema.
 
     Args:
         monkeypatch: Pytest monkeypatch fixture; temporary dependency and environment overrides are undone after the test.
         tmp_path: Pytest-managed temporary filesystem directory for this test case.
         skip_dag: DAG-validation flag passed to the Directory constructor.
+        caplog: Debug-level capture used to check credential confidentiality.
 
     Returns:
         None. Verifies directory authenticates before setting private schema.
@@ -1304,12 +1424,14 @@ def test_directory_authenticates_before_setting_private_schema(monkeypatch, tmp_
     monkeypatch.setattr(directory_module, "Client", ClientStub)
     monkeypatch.chdir(tmp_path)
 
+    caplog.set_level("DEBUG")
     directory = Directory(schema="BBMRI-EU", username="user", password="secret",
                           skip_graph_dag_validation=skip_dag)
 
     assert directory.getSchema() == "BBMRI-EU"
     assert directory.skip_graph_dag_validation is skip_dag
     assert ("signin", "user", "secret") in calls
+    assert "secret" not in caplog.text
     assert ("set_schema", "BBMRI-EU") in calls
     assert calls.index(("signin", "user", "secret")) < calls.index(("set_schema", "BBMRI-EU"))
 
