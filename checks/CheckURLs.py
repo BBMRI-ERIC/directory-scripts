@@ -3,12 +3,10 @@
 """Validate Directory URLs and report malformed or unreachable targets."""
 
 from typing import List
-import copy
+from hashlib import sha256
 import re
-import urllib
-import pprint
-import ssl
-import certifi
+from urllib3.exceptions import HTTPError
+from public_url_probe import public_http_status
 import logging as log
 import os
 
@@ -19,8 +17,6 @@ from yapsy.IPlugin import IPlugin
 from customwarnings import DataCheckWarningLevel, DataCheckWarning, DataCheckEntityType, make_check_id
 
 from diskcache import Cache
-
-pp = pprint.PrettyPrinter(indent=4)
 
 cache = None
 
@@ -34,64 +30,22 @@ def testURL (URL : str, URLErrorWarning : DataCheckWarning) -> List[DataCheckWar
 	Returns:
 	    A list containing the supplied warning for a detected failure, or an empty list for an accepted URL; the cached result may be reused on later calls.
 	"""
-	warnings = []
-	logString = "Testing URL " + URL
-	URL_connection_reset = False
-	global cache
-
-	if(URL in cache):
-		(warnings, logString) = copy.deepcopy(cache[URL])
-	else:
-		if(not re.search('^(http|https):', URL, re.IGNORECASE)):
-			URLErrorWarning.message += ' (' + URL + ') does not start with http or https'
-			warnings.append(URLErrorWarning)
-			logString += " -> URL does not start with http or https"
-		else:
-			try: 
-				URL_ret_code = urllib.request.urlopen(URL).getcode()
-				URL_well_formatted = True
-			except urllib.error.HTTPError as e:
-				URL_ret_code = e.code
-				URL_well_formatted = True
-			except urllib.error.URLError as e:
-				URLErrorWarning.message += " was not accessed successfully (accessing " + URL + " returns " + str(e) + ")"
-				warnings.append(URLErrorWarning)
-				URL_well_formatted = False
-				logString += " -> URL not reachable (urllib.error.URLError)"
-			except ValueError as e:
-				URLErrorWarning.message += " is misformatted (" + URL + ")"
-				warnings.append(URLErrorWarning)
-				URL_well_formatted = False
-				logString += " -> malformatted URL (ValueError)"
-			except ConnectionError as e:
-				cause = "failed"
-				if isinstance(e, ConnectionAbortedError):
-					cause = "aborted by peer"
-				elif isinstance(e, ConnectionRefusedError):
-					cause = "refused by peer"
-				elif isinstance(e, ConnectionResetError):
-					cause = "reset by peer"
-				URLErrorWarning.message += " produced connection %s (%s)" % (cause, URL)
-				warnings.append(URLErrorWarning)
-				URL_well_formatted = True
-				URL_connection_reset = True
-				logString += " -> connection " + cause
-			except Exception as e:
-				logString += " -> unknown exception"
-				log.info(logString)
-				raise
-			
-			if URL_well_formatted and not URL_connection_reset and not (URL_ret_code >= 200 and URL_ret_code < 300):
-				URLErrorWarning.message += " returns non-success code (" + URL + " returns HTTP error code " + str(URL_ret_code) + ")"
-				warnings.append(URLErrorWarning)
-				logString += " -> HTTP error code " + str(URL_ret_code)
-			else:
-				if URL_well_formatted and not URL_connection_reset:
-					logString += " -> OK"
-		cache[URL] = (warnings, logString)
-
-	log.info(logString)
-	return warnings
+	key = "public-web-v2:" + sha256(URL.encode("utf-8")).hexdigest()
+	reason = cache.get(key)
+	if reason is None:
+		try:
+			status = public_http_status(URL)
+			reason = "" if 200 <= status < 300 else f"returned HTTP {status}"
+		except ValueError:
+			reason = "is not a permitted public web address or redirect"
+		except (OSError, HTTPError) as exc:
+			reason = f"could not be reached ({type(exc).__name__})"
+		cache.set(key, reason, expire=3600 if reason else 86400)
+	log.info("Checked %s: %s", URLErrorWarning.message, reason or "OK")
+	if reason:
+		URLErrorWarning.message += " " + reason
+		return [URLErrorWarning]
+	return []
 
 # Machine-readable check documentation for the manual generator and other tooling.
 # Keep severity/entity/fields aligned with the emitted DataCheckWarning(...) calls.

@@ -47,7 +47,7 @@ minimal environments where the file is absent, configure it according to the
 operating system or Termux installation.
 
 After changing Python versions, reinstall `requirements.txt`. This restores
-plugin dependencies such as `validate_email`. Older Yapsy releases may not be
+plugin dependencies such as `dnspython` for email-domain MX checks. Older Yapsy releases may not be
 compatible with newer Python versions; use the version constrained by this
 repository first and consult upstream Yapsy if the interpreter reports import
 errors.
@@ -69,6 +69,12 @@ DIRECTORYPASSWORD=your-password
 Keep credentials and diagnostic logs containing credentials out of version
 control. If federated login is used in the browser, configure a local Directory
 password for API access.
+
+Older versions printed the Directory password during authenticated debug runs.
+If you shared or retained those logs, rotate that password and restrict access
+to the old copies. Current debug output can still contain private Directory
+records. Run from a trusted directory and keep caches private: only reuse cache
+files created by your own tools, not caches supplied with third-party data.
 
 ## Common CLI options
 

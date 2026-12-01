@@ -3,6 +3,7 @@
 """Shared helpers for plain XLSX exports."""
 
 import logging as log
+from urllib.parse import urlsplit
 
 import pandas as pd
 
@@ -11,6 +12,41 @@ EXCEL_MAX_CELL_CHARS = 32767
 EXCEL_MAX_HYPERLINKS_PER_SHEET = 65530
 EXCEL_TRUNCATION_MARKER = "... [truncated to fit Excel cell limit]"
 MAX_TRUNCATION_DETAILS = 50
+
+
+def add_data_worksheet(workbook, name):
+    """Create a worksheet whose generic writes preserve strings as literal text.
+
+    Args:
+        workbook: XlsxWriter workbook, including one managed by pandas.
+        name: New worksheet name.
+
+    Returns:
+        Worksheet with implicit formulas (including array formulas) and links
+        disabled. Explicit typed writes by the exporter still work.
+    """
+    sheet = workbook.add_worksheet(name)
+    sheet.add_write_handler(str, lambda ws, row, col, value, *fmt:
+                            ws.write_string(row, col, value, *fmt) if value else None)
+    return sheet
+
+
+def _web_link(value):
+    """Decide whether an explicit workbook link can be activated.
+
+    Args:
+        value: Candidate URL string from an exporter.
+
+    Returns:
+        True only for absolute HTTP(S) links without credentials or control characters.
+    """
+    try:
+        parts = urlsplit(value)
+        return (parts.scheme in {"http", "https"} and bool(parts.hostname)
+                and parts.username is None and "\\" not in value
+                and not any(ord(ch) < 32 for ch in value))
+    except ValueError:
+        return False
 
 
 def _excel_cell_text(value):
@@ -207,6 +243,8 @@ def write_xlsx_tables(filename: str, sheets) -> None:
                     "Each XLSX sheet specification must contain 2, 3, or 4 values."
                 )
             excel_dataframe = _truncate_long_text_cells(dataframe, sheet_name)
+            if sheet_name not in writer.sheets:
+                add_data_worksheet(writer.book, sheet_name)
             excel_dataframe.to_excel(writer, sheet_name=sheet_name, index=index)
             hyperlink_columns = options.get("hyperlink_columns", [])
             hyperlinks_written = 0
@@ -233,7 +271,7 @@ def write_xlsx_tables(filename: str, sheets) -> None:
                     ):
                         if pd.isna(display_value) or pd.isna(url_value):
                             continue
-                        if str(url_value).strip() == "":
+                        if not _web_link(str(url_value)):
                             continue
                         if hyperlinks_written >= EXCEL_MAX_HYPERLINKS_PER_SHEET:
                             hyperlinks_omitted += 1

@@ -7,6 +7,11 @@ withdrawn-scope, and logging conventions documented in
 
 ## Exporter catalog
 
+XLSX exports preserve formula-looking Directory or imported text as literal
+text. Explicit Directory web links remain clickable; local file links do not.
+CSV and TSV are plain text: import untrusted columns as text when opening them
+in a spreadsheet application.
+
 | Script | Summary |
 |---|---|
 | [`exporter-all.py`](#exporter-all) | Export all major Directory entity classes and aggregate collection statistics. |

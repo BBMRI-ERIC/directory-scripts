@@ -10,6 +10,9 @@ import sys
 from types import SimpleNamespace
 
 
+BUNDLED_CHECKS = Path(__file__).resolve().parent / "checks"
+
+
 class PortablePluginManager:
     """Provide the file-plugin manager operations used by the QC runner.
 

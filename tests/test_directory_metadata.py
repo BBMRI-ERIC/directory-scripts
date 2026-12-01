@@ -185,6 +185,32 @@ def test_offline_never_connects_and_targets_are_isolated(metadata_client):
     assert len(metadata_client.calls) == calls
 
 
+def test_offline_metadata_never_replays_legacy_error_text(metadata_client, tmp_path):
+    """Preserve usable cached references without re-emitting old server diagnostics.
+
+    Args:
+        metadata_client: Transport spy that populates a legitimate metadata envelope.
+        tmp_path: Isolated cache root for the offline replay.
+
+    Returns:
+        None. Failure states and the reference evidence survive without raw error text.
+    """
+    from diskcache import Cache
+    first = directory.get_directory_metadata_snapshot(ontology_tables=("DataCategories",))
+    marker = "legacy-sensitive-diagnostic"
+    with Cache(tmp_path / "data-check-cache" / "directory-metadata-v1") as cache:
+        key, = [k for k in cache if not k.startswith("manifest:")]
+        cached = cache[key]
+        cached.update(complete=False, manifest_error=marker, schema_error=marker, refresh_error=marker,
+                      reference_errors={"DataCategories": marker})
+        cache[key] = cached
+    calls = len(metadata_client.calls)
+    restored = directory.get_directory_metadata_snapshot(ontology_tables=("DataCategories",), offline=True)
+    assert marker not in str(restored)
+    assert not restored["complete"] and restored["schema_error"] and restored["reference_errors"]["DataCategories"]
+    assert first["ontologies"] == restored["ontologies"] and len(metadata_client.calls) == calls
+
+
 def test_refresh_failure_preserves_cached_snapshot(metadata_client):
     """Keep explicit fallback provenance without purging entity caches.
 

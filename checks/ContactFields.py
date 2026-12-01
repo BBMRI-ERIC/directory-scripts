@@ -5,6 +5,9 @@
 import re
 import logging as log
 import os
+import ipaddress
+import socket
+from time import monotonic, time
 from email.utils import parseaddr
 
 # this is ugly and only for assertive programming
@@ -14,12 +17,15 @@ from yapsy.IPlugin import IPlugin
 from diskcache import Cache
 
 try:
-	from validate_email import validate_email as remote_validate_email
+	import dns.resolver as mx_resolver
+	from dns.exception import DNSException
 except ImportError:
-	remote_validate_email = None
+	mx_resolver = None
+	DNSException = OSError  # No DNS library exceptions can occur in local-only mode.
 
 from customwarnings import DataCheckWarningLevel, DataCheckWarning, DataCheckEntityType, make_check_id
 from nncontacts import NNContacts
+from public_endpoint import is_public_unicast
 
 PLACEHOLDER_EMAIL_DOMAINS = frozenset({"example.org", "test.com"})
 GENERIC_EMAIL_SUFFIXES = frozenset(
@@ -56,9 +62,10 @@ CHECK_DOCS = {'CTF:EmailMissing': {'entity': 'CONTACT',
  'CTF:EmailUnreachable': {'entity': 'CONTACT',
                                                 'fields': ['email'],
                                                 'severity': 'WARNING',
-                                                'summary': 'Email for contact seems to '
-                                                           'be unreachable because of '
-                                                           'missing DNS MX record'},
+                                                'summary': 'Contact email domain has no usable DNS MX record'},
+ 'CTF:EmailSmtpUnconfirmed': {'entity': 'CONTACT', 'fields': ['email'], 'severity': 'INFO',
+                              'summary': 'The domain has mail servers, but QC could not confirm an SMTP greeting.',
+                              'fix': 'Check whether the QC host permits outbound TCP port 25 before asking the contact to verify the address.'},
  'CTF:EmailPlaceholder': {'entity': 'CONTACT',
                                                 'fields': ['email'],
                                                 'fix': 'Replace the placeholder email '
@@ -271,10 +278,95 @@ def build_country_suffix_warning(contact: dict, contexts: list[tuple[str, str]])
         f"(linked biobank IDs: {biobanks_text})"
     )
 
+def _read_smtp_greeting(ip, deadline):
+    """Connect to a pinned numeric address and read a bounded SMTP 220 greeting.
+
+    Args:
+        ip: Validated public IPv4 or IPv6 mail exchanger address.
+        deadline: Absolute monotonic time by which this attempt must finish.
+
+    Returns:
+        True for a complete service-ready greeting; False for EOF or a different reply.
+
+    Raises:
+        OSError: The connection failed, timed out or exhausted the time budget.
+    """
+    with socket.socket(socket.AF_INET if ip.version == 4 else socket.AF_INET6, socket.SOCK_STREAM) as client:
+        client.settimeout(_remaining(deadline))
+        client.connect((str(ip), 25))
+        pending = b""
+        size = 0
+        while size < 2048:
+            client.settimeout(_remaining(deadline))
+            chunk = client.recv(min(512, 2048 - size))
+            if not chunk:
+                break
+            size += len(chunk)
+            pending += chunk
+            while b"\r\n" in pending:
+                line, pending = pending.split(b"\r\n", 1)
+                if line == b"220" or line.startswith(b"220 "):
+                    return True
+                if not line.startswith(b"220-"):
+                    return False
+    return False
+
+
+def _remaining(deadline):
+    """Return a positive timeout within the current attempt's wall-clock budget.
+
+    Args:
+        deadline: Absolute monotonic deadline for the operation.
+
+    Returns:
+        Remaining seconds, capped at three seconds for each blocking operation.
+
+    Raises:
+        TimeoutError: The deadline has already passed.
+    """
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Mail server check deadline reached")
+    return min(3.0, remaining)
+
+
+def smtp_greeting_available(exchanges):
+    """Look for a service-ready greeting on public MX endpoints without sending data.
+
+    Args:
+        exchanges: MX hostnames from a successful DNS check, ordered by preference.
+
+    Returns:
+        True if a server greeted the checker; False means unconfirmed, not an
+        invalid mailbox. No more than five hosts and eight IPs per host are tried.
+    """
+    deadline = monotonic() + 15
+    for host in exchanges[:5]:
+        if monotonic() >= deadline:
+            break
+        try:
+            addresses = []
+            for kind in ("A", "AAAA"):
+                records = mx_resolver.resolve(host, kind, search=False, raise_on_no_answer=False,
+                                              lifetime=_remaining(deadline))
+                addresses.extend(ipaddress.ip_address(record.address) for record in records)
+            if not addresses or not all(map(is_public_unicast, addresses)):
+                continue
+        except (DNSException, OSError, ValueError):
+            continue
+        for ip in list(dict.fromkeys(addresses))[:8]:
+            try:
+                if _read_smtp_greeting(ip, min(deadline, monotonic() + 3)):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 class ContactFields(IPlugin):
 	"""Validate contact names, email syntax, domains, and country consistency.
 
-	The plugin performs local checks and optional cached DNS lookups. It reports contact metadata problems without modifying Directory records.
+	The plugin performs local checks, cached MX lookups, and opt-in SMTP greeting checks. It never tests a mailbox or sends mail.
 	"""
 	CHECK_ID_PREFIX = "CTF"
 	def check(self, dir, args):
@@ -282,7 +374,7 @@ class ContactFields(IPlugin):
 
 		Args:
 		    dir: Loaded Directory view providing contacts, linked biobanks, countries, and National Node identifiers.
-		    args: Runner options listing disabled remote checks and caches to purge; the emails entries control DNS validation and its disk cache.
+		    args: Remote-check and cache controls. check_email_smtp requests an SMTP greeting only after a successful MX lookup.
 
 		Returns:
 		    CTF warnings for missing, placeholder, malformed, unresolved, or country-inconsistent contact fields.
@@ -295,9 +387,9 @@ class ContactFields(IPlugin):
 			ValidateEmails = False
 		else:
 			ValidateEmails = True
-		if ValidateEmails and remote_validate_email is None:
+		if ValidateEmails and mx_resolver is None:
 			log.warning(
-				"validate_email package is not installed; skipping remote email reachability checks while keeping local syntax and placeholder checks enabled."
+				"dnspython is not installed; skipping MX queries while keeping local email checks enabled."
 			)
 			ValidateEmails = False
 
@@ -329,36 +421,38 @@ class ContactFields(IPlugin):
 					if contexts and email_country_suffix not in {country for _, country in contexts}:
 						warnings.append(DataCheckWarning(make_check_id(self, "EmailCountrySuffix"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.WARNING, contact['id'], DataCheckEntityType.CONTACT, 'NA', build_country_suffix_warning(contact, contexts)))
 
-				# This is pretty dramatic test and should be used sparingly
 				if ValidateEmails and not placeholder_email:
-					contact_email = contact['email']
-					log_message = "Validating email " + contact_email
-					# XXX: does not work in most cases
-					#if(not validate_email(contact['email'],verify=True)):
+					key = "dns-mx-hosts-v2:" + email_domain
 					try:
-						if(contact_email in cache):
-							cache_result = cache[contact_email]
-							if(cache_result['valid']):
-								log_message += " -> OK"
-							else:
-								log_message += " -> failed"
-								warnings.append(cache_result['warning'])
-						else:
-							if(not remote_validate_email(contact_email, check_mx=True)):
-								log_message += " -> failed"
-								warning = DataCheckWarning(make_check_id(self, "EmailUnreachable"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.WARNING, contact['id'], DataCheckEntityType.CONTACT, 'NA', "Email for contact seems to be unreachable because of missing DNS MX record")
-								warnings.append(warning)
-								cache[contact_email] = { 'valid' : False, 'warning' : warning }
-							else:
-								log_message += " -> OK"
-								cache[contact_email] = { 'valid' : True, 'warning' : None }
-						log.info(log_message)
-					except Exception as e:
-						log_message += " -> failed with exception (" + str(e) + ")"
-						log.error(log_message)
+						hosts = cache.get(key)
+						if hosts is None:
+							try:
+								answers = mx_resolver.resolve(email_domain, "MX", lifetime=5, search=False)
+								ttl = min(3600, getattr(answers, "expiration", 0) - time())
+								ordered = sorted((answer.preference, str(answer.exchange).lower())
+								                 for answer in answers if str(answer.exchange) != ".")
+								hosts = tuple(dict.fromkeys(host for _, host in ordered))
+							except (mx_resolver.NXDOMAIN, mx_resolver.NoAnswer):
+								hosts = ()
+								ttl = 300
+							if ttl > 0:
+								cache.set(key, hosts, expire=ttl)
+						if not hosts:
+							warnings.append(DataCheckWarning(make_check_id(self, "EmailUnreachable"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.WARNING, contact['id'], DataCheckEntityType.CONTACT, 'NA', "Contact email domain has no usable DNS MX record"))
+						elif getattr(args, "check_email_smtp", False):
+							smtp_key = ("smtp-greeting-v1", email_domain, hosts)
+							ready = cache.get(smtp_key)
+							if ready is None:
+								ready = smtp_greeting_available(hosts)
+								cache.set(smtp_key, ready, expire=3600 if ready else 600)
+							if not ready:
+								warnings.append(DataCheckWarning(make_check_id(self, "EmailSmtpUnconfirmed"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.INFO, contact['id'], DataCheckEntityType.CONTACT, 'NA', "MX records exist, but no SMTP greeting was confirmed from this QC host; mailbox validity is unknown."))
+					except (DNSException, OSError) as exc:
+						log.warning("Could not check MX for %s (%s)", email_domain, type(exc).__name__)
 
 			if(not 'phone' in contact or re.search(r'^\s*$', contact['phone'])):
 				warnings.append(DataCheckWarning(make_check_id(self, "PhoneMissing"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.WARNING, contact['id'], DataCheckEntityType.CONTACT, 'NA', "Missing phone for contact ('phone' attribute is empty'"))
 			elif(not re.search(r'^\+(?:[0-9]??){6,14}[0-9]$', contact['phone'])):
 				warnings.append(DataCheckWarning(make_check_id(self, "PhoneInvalid"), "", dir.getContactNN(contact['id']), DataCheckWarningLevel.ERROR, contact['id'], DataCheckEntityType.CONTACT, 'NA', "Phone number for contact does not conform to the E.123 international standard (means starts with + sign, no spaces) - offending phone number in 'phone' attribute: " + contact['phone']))
+		cache.close()
 		return warnings

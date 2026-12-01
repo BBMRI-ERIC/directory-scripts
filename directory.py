@@ -9,6 +9,9 @@ import os
 import os.path
 import re
 import time
+import threading
+from contextlib import contextmanager
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -75,6 +78,64 @@ class NegotiatorCoverage:
     status: str
 
 
+def _directory_base_url(value: Optional[str]) -> str:
+    """Validate a Directory target before passing it to logs, caches or the SDK.
+
+    Args:
+        value: Optional HTTP(S) base URL. Account credentials belong in separate options.
+
+    Returns:
+        The base URL, or the public production target when omitted.
+
+    Raises:
+        ValueError: The URL is malformed or contains user information, query or fragment.
+    """
+    url = value or "https://directory.bbmri-eric.eu"
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port  # Raises ValueError for malformed or out-of-range ports.
+        if (parsed.scheme in ("https", "http") and parsed.hostname and parsed.username is None
+                and (port is None or port > 0)
+                and not parsed.query and not parsed.fragment and "\\" not in url
+                and not any(ord(ch) < 33 or ord(ch) == 127 for ch in url)):
+            return url
+    except ValueError:
+        pass
+    raise ValueError("Directory target must be an HTTP(S) base URL without credentials, query or fragment")
+
+
+@contextmanager
+def _client_session(url, kwargs, authenticated):
+    """Contain SDK diagnostics for the entire lifetime of an authenticated client.
+
+    Args:
+        url: Validated Directory base URL.
+        kwargs: Constructor options such as a token.
+        authenticated: Whether token or account credentials will be used.
+
+    Yields:
+        The entered Directory client; SDK log suppression is confined to this thread.
+
+    Raises:
+        RuntimeError: An authenticated operation failed. Server-controlled text is withheld.
+    """
+    if not authenticated:
+        with Client(url, **kwargs) as session:
+            yield session
+        return
+    sdk_log = logging.getLogger("Molgenis EMX2 Pyclient")
+    thread_id = threading.get_ident()
+    other_thread = lambda record: record.thread != thread_id
+    sdk_log.addFilter(other_thread)
+    try:
+        with Client(url, **kwargs) as session:
+            yield session
+    except Exception as exc:
+        raise RuntimeError(f"Authenticated Directory operation failed ({type(exc).__name__})") from None
+    finally:
+        sdk_log.removeFilter(other_thread)
+
+
 def _cache_root() -> Path:
     """Return the base directory for persistent caches.
 
@@ -121,7 +182,7 @@ def get_directory_ontology_table(
     Raises:
         RuntimeError: If fetching fails and no cached DataFrame is available.
     """
-    base_url = directory_url or "https://directory.bbmri-eric.eu"
+    base_url = _directory_base_url(directory_url)
     cache_dir = _repo_cache_dir("data-check-cache", "directory-DirectoryOntologies")
     if not os.path.exists(cache_dir):
         os.makedirs(cache_dir)
@@ -247,7 +308,7 @@ def get_directory_metadata_snapshot(
         raise ValueError("Metadata reads permit only reference ontology table names")
     if not token and bool(username) != bool(password):
         raise ValueError("Metadata credentials require both username and password")
-    base_url = (directory_url or "https://directory.bbmri-eric.eu").rstrip("/")
+    base_url = _directory_base_url(directory_url).rstrip("/")
     tables = None if ontology_tables is None else tuple(sorted(set(ontology_tables)))
     identity = {"target": base_url, "schema": schema, "tables": tables}
     if include_ontology_metadata:
@@ -266,7 +327,8 @@ def get_directory_metadata_snapshot(
             raise ValueError("Private schema metadata requires credentials or a token")
         try:
             kwargs = {"token": token} if token else {}
-            with Client(base_url, **kwargs) as session:
+            private = bool(token or (username and password))
+            with _client_session(base_url, kwargs, private) as session:
                 if username and password:
                     session.signin(username, password)
                 session.set_schema(schema)
@@ -280,7 +342,7 @@ def get_directory_metadata_snapshot(
                         "retrieved_at": datetime.now(timezone.utc).isoformat()}
                 except Exception as exc:
                     manifest = {}
-                    manifest_error = str(exc)
+                    manifest_error = type(exc).__name__ if private else str(exc)
                 schema_error = None
                 try:
                     model = _metadata_graphql(session, f"{base_url}/{schema}/api/graphql",
@@ -289,7 +351,7 @@ def get_directory_metadata_snapshot(
                         raise RuntimeError("Directory schema metadata is missing its tables")
                 except Exception as exc:
                     model = {"tables": []}
-                    schema_error = str(exc)
+                    schema_error = type(exc).__name__ if private else str(exc)
                 ontologies = {}
                 reference_errors = {}
                 ontology_model = None
@@ -304,7 +366,7 @@ def get_directory_metadata_snapshot(
                     except Exception as exc:
                         ontology_model = {"tables": []}
                         allowed = set()
-                        reference_errors["__discovery__"] = str(exc)
+                        reference_errors["__discovery__"] = type(exc).__name__ if private else str(exc)
                     if tables is None:
                         resolved_tables = _metadata_reference_scope(model, ontology_model)
                 if resolved_tables:
@@ -321,7 +383,7 @@ def get_directory_metadata_snapshot(
                                 raise RuntimeError(f"Reference table {table} has missing or duplicate term names")
                             ontologies[table] = json.loads(frame.to_json(orient="records"))
                         except Exception as exc:
-                            reference_errors[table] = str(exc)
+                            reference_errors[table] = type(exc).__name__ if private else str(exc)
                 missing_previous = cached is not None and (
                     (schema_error and cached.get("schema_metadata", {}).get("tables"))
                     or any(table in cached.get("ontologies", {}) for table in reference_errors)
@@ -379,6 +441,11 @@ def _metadata_cached_result(cached: dict, manifest_record: Optional[dict], chann
     """
     result = copy.deepcopy(cached)
     result["channel"] = channel
+    for key in ("manifest_error", "schema_error", "refresh_error"):
+        if result.get(key):
+            result[key] = "Previous metadata request failed"
+    if result.get("reference_errors"):
+        result["reference_errors"] = dict.fromkeys(result["reference_errors"], "Previous reference request failed")
     if (isinstance(manifest_record, dict) and isinstance(manifest_record.get("server_manifest"), dict)
             and isinstance(manifest_record.get("retrieved_at"), str)):
         result["server_manifest"] = copy.deepcopy(manifest_record["server_manifest"])
@@ -569,6 +636,7 @@ class Directory:
         if purgeCaches is None:
             purgeCaches = list()
         self.__pp = pp
+        self.__directoryURL = _directory_base_url(directory_url)
         self.__package = schema
         self.skip_graph_dag_validation = bool(skip_graph_dag_validation)
         self._negotiator_resources: Optional[dict[str, NegotiatorResource]] = None
@@ -586,8 +654,6 @@ class Directory:
         if 'directory' in purgeCaches:
             cache.clear()
 
-        #self.__directoryURL = "https://directory-acc.molgenis.net/"
-        self.__directoryURL = directory_url or "https://directory.bbmri-eric.eu"
         log.info('Retrieving directory content from ' + self.__directoryURL)
         client_kwargs = {}
         if token is not None:
@@ -604,11 +670,9 @@ class Directory:
             )
         else:
             try:
-                with Client(self.__directoryURL, **client_kwargs) as session:
+                with _client_session(self.__directoryURL, client_kwargs, token is not None or username is not None) as session:
                     if username is not None and password is not None:
                         log.info("Logging in to MOLGENIS with a user account.")
-                        log.debug('username: ' + username)
-                        log.debug('password: ' + password)
                         session.signin(username, password)
                     elif token is None:
                         log.warning("Continuing without authorization.")
@@ -619,13 +683,13 @@ class Directory:
                     log.warning(
                         "Unable to reach or refresh the live Directory for schema %s; reusing cached snapshot instead: %s",
                         schema,
-                        exc,
+                        type(exc).__name__,
                     )
                     self._load_cached_snapshot(cache, schema)
                 else:
                     raise RuntimeError(
                         f"Unable to reach Directory schema {schema!r} and no complete cached snapshot is available."
-                    ) from exc
+                    ) from None
         log.info('   ... all entities retrieved')
 
         self.contactHashmap = {}
@@ -1186,11 +1250,9 @@ class Directory:
             schema,
         )
         try:
-            with Client(self.__directoryURL, **client_kwargs) as session:
+            with _client_session(self.__directoryURL, client_kwargs, token is not None or username is not None) as session:
                 if username is not None and password is not None:
                     log.info("Logging in to MOLGENIS with a user account.")
-                    log.debug('username: ' + username)
-                    log.debug('password: ' + password)
                     session.signin(username, password)
                 elif token is None:
                     log.warning("Continuing without authorization.")
@@ -1206,7 +1268,7 @@ class Directory:
             log.warning(
                 "Unable to backfill optional quality tables for schema %s; continuing with cached snapshot: %s",
                 schema,
-                exc,
+                type(exc).__name__,
             )
 
     def _load_live_snapshot(self, session: Client, cache: Cache, schema: str, debug: bool) -> None:
@@ -1295,7 +1357,7 @@ class Directory:
                 end_time = time.perf_counter()
                 log.info(f'   ... retrieved {len(self.services)} services in ' + "%0.3f" % (end_time-start_time) + 's')
             except Exception as exc:
-                log.warning('Unable to retrieve services: %s', exc)
+                log.warning('Unable to retrieve services (%s)', type(exc).__name__)
                 self.services = []
         log.info('   ... retrieving studies')
         if 'studies' in cache:
@@ -1309,7 +1371,7 @@ class Directory:
                 end_time = time.perf_counter()
                 log.info(f'   ... retrieved {len(self.studies)} studies in ' + "%0.3f" % (end_time-start_time) + 's')
             except Exception as exc:
-                log.warning('Unable to retrieve studies: %s', exc)
+                log.warning('Unable to retrieve studies (%s)', type(exc).__name__)
                 self.studies = []
 
     def prepare_ai_cache_checksum_state(self):

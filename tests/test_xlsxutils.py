@@ -13,6 +13,27 @@ from xlsxutils import (
 )
 
 
+def test_export_writes_untrusted_text_literally(tmp_path):
+    """Keep formula-looking headers, data and local links inert.
+
+    Args:
+        tmp_path: Isolated directory containing the test workbook.
+
+    Returns:
+        None. Verifies cell types and unchanged text with an independent reader.
+    """
+    path = tmp_path / "literal.xlsx"
+    frame = pd.DataFrame({"=heading": ["=1", "{=1}"], "url": ["file:///example", ""]})
+    write_xlsx_tables(path, [(frame, "Data", False, {"hyperlink_columns": [("=heading", "url")]})])
+    workbook = load_workbook(path)
+    try:
+        cells = list(workbook.active["A"])
+        assert [(c.value, c.data_type) for c in cells] == [
+            ("=heading", "s"), ("=1", "s"), ("{=1}", "s")]
+    finally:
+        workbook.close()
+
+
 def test_write_xlsx_tables_supports_multiple_sheets(tmp_path):
     """Verify write xlsx tables supports multiple sheets.
 

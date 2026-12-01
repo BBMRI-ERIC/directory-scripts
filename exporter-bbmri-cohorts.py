@@ -38,7 +38,8 @@ from fact_sheet_summary import (
 )
 #from checks.BBMRICohorts import BBMRICohorts
 from warningscontainer import WarningsContainer
-from yapsy.PluginManager import PluginManager
+from plugin_manager_compat import BUNDLED_CHECKS, PluginManager
+from yapsy.IPlugin import IPlugin
 from xlsxutils import write_xlsx_tables
 
 
@@ -191,8 +192,8 @@ def outputExcelBiobanksCollections(filename : str, dfBiobanks : pd.DataFrame, bi
 
 cachesList = ['directory', 'geocoding']
 
-simplePluginManager = PluginManager()
-simplePluginManager.setPluginPlaces(["checks"])
+simplePluginManager = PluginManager(categories_filter={"Default": IPlugin})
+simplePluginManager.setPluginPlaces([str(BUNDLED_CHECKS)])
 simplePluginManager.collectPlugins()
 
 pluginList = []

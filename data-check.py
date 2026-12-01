@@ -28,7 +28,7 @@ from cli_common import (
     configure_logging,
 )
 from validation_helpers import build_validation_warning_handler
-from plugin_manager_compat import PluginManager
+from plugin_manager_compat import BUNDLED_CHECKS, PluginManager
 from yapsy.IPlugin import IPlugin
 import inspect
 
@@ -84,7 +84,7 @@ log.getLogger('yapsy').setLevel(log.INFO)
 
 #simplePluginManager = PluginManager()
 simplePluginManager = SafePluginManager(categories_filter={"Default": IPlugin})
-simplePluginManager.setPluginPlaces(["checks"])
+simplePluginManager.setPluginPlaces([str(BUNDLED_CHECKS)])
 simplePluginManager.collectPlugins()
 
 pluginList = []

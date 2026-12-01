@@ -229,11 +229,19 @@
 - When updating `AGENTS.md` itself: adding new knowledge is allowed directly; removing existing knowledge or merging/consolidating it with older guidance requires explicit human-in-the-loop approval.
 
 ## Security & Configuration Tips
-- Keep credentials out of the repo; prefer CLI flags (`-u`, `-p`) or local config files not committed.
+- Keep credentials out of Git and process arguments. Where legacy tools accept `-u`/`-p`, prefer a supported prompt, secret store, or permission-restricted, untracked local configuration instead. Read-only operations should not request write credentials.
 - For DNS-dependent checks, ensure `/etc/resolv.conf` is available as noted in [`docs/setup.md`](docs/setup.md).
-- `directory.py` debug logs may intentionally include username/password for private troubleshooting; never share or commit such logs.
+- Never log passwords, tokens, authorization headers, or signed URLs, even in debug mode or exception messages. Older `directory.py` debug logs could contain usernames and passwords; never share or commit them, and rotate exposed credentials.
 - In `checks/ContactFields.py`, static placeholder-domain checks (for example `example.org`, `test.com`, `unknown.*`) must remain active even when remote email checks are disabled; `--disable-checks-all-remote` only suppresses MX/reachability validation, not local syntax or placeholder checks.
 - Probabilistic contact-assignment warnings should rely on strong institution evidence (for example a unique biobank-contact email domain in another biobank, or direct biobank-level contact reuse) rather than on contact-ID prefixes or sibling-majority patterns alone; those weaker patterns may appear in messages as context but should not be the primary trigger.
+
+### Security Rules for Changes
+- Trace untrusted values from Directory records, survey answers, files, and remote responses to where they are used. Validate type, size, and allowed values before acting on them. If validation fails, skip or reject the operation rather than falling back to an unsafe path.
+- Use the shared public URL probe for record-supplied links: validate every redirect, connect only to a validated public address, retain TLS hostname verification, and bound the whole operation, including DNS. Never forward Directory credentials. Email checks must find a usable DNS MX record before any opt-in SMTP check. Connect only to a validated public MX address on port 25, read the greeting, and close without sending a mailbox address, commands, or mail. A greeting confirms server reachability, not mailbox validity.
+- Keep data separate from executable content. Write spreadsheet text as literal cells; enable formulas and links only where the exporter explicitly creates them. Escape report text for its output context, disable TeX shell escape, and invoke external tools with argument lists rather than interpolated shell commands.
+- Load executable plugins and templates only from trusted locations, not the caller's working directory. Confine input-derived output paths to the intended directory, including after resolving symlinks. Never deserialize executable objects from untrusted files or caches.
+- Add an offline regression test for each changed security boundary. Test both a valid input and a rejected input; verify the rejected case makes no unintended connection, write, or disclosure. Do not exercise these tests against production.
+- Before publishing, inspect the staged diff and new files for secrets, personal response data, logs, caches, and generated reports. Use synthetic fixtures. For dependency changes, check applicable advisories and preserve documented security minimums. See the [security boundaries](DEVELOPMENT.md#security-boundaries) for the implementation contract.
 
 ## EOSC Identity Review Guardrails
 - The EOSC matcher must remain active-biobank-only and read Directory exclusively
