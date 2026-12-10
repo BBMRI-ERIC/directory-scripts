@@ -177,6 +177,74 @@ already installed bundle. Keep TLS verification enabled.
 
 ## Architecture
 
+### Shared development contract
+
+These are review criteria for every contributor. The checked-in rules apply
+equally to work done by hand or with an assistant; no model, plugin or chat
+history is required to maintain the code.
+
+1. **Find the owner before writing code.** Look in [the library guide](docs/libraries.md),
+   then search for the public API, local implementations and their callers.
+   Use an existing API if it expresses the required behavior. If a tool needs
+   a missing Directory operation (retrieval, identity, scope, relationships,
+   or cache semantics), extend `directory.py`. When extracting an existing
+   operation, move equivalent callers to it in the same change and test that
+   their observable behavior is preserved. Explain any caller that must differ.
+2. **Keep the design simple enough to maintain by hand.** Generic computations
+   belong in a focused helper; a rule peculiar to one report stays with that
+   report. For example, walking collection ancestors is Directory behavior;
+   deciding which ancestor's Negotiator representative to suggest is report
+   policy. Add neither a Directory method per report nor an abstraction for
+   hypothetical future callers. Prefer one plainly named operation over new
+   layers, boolean mode switches, or duplicate implementations.
+3. **Make contracts checkable.** Document purpose, each input and the meaning
+   of each result as specified under [Coding Style](#coding-style). Validate
+   external inputs at their boundary. Check meaningful output guarantees and
+   internal invariants where the code establishes them (for example, two
+   indexes of the same relationship must agree). Use actionable exceptions
+   for conditions that must hold in production: Python can disable `assert`.
+   Do not repeatedly rescan an entire snapshot to revalidate trusted data.
+4. **Test behavior, not just execution.** For a feature or bug fix, first run
+   a focused test and see it fail for the intended reason; implement the
+   smallest fix, then refactor with the test passing. For a behavior-preserving
+   extraction, first pin the old callers' behavior with passing tests. Every
+   public function and method of `directory.py` and the common helpers needs
+   an identifiable test that asserts its contract. Parameterized and consumer
+   tests count when they actually check the result, failure or side effect.
+   Compare the public surface of touched modules against tests; cover empty,
+   invalid and out-of-scope inputs where meaningful. Record existing omissions
+   explicitly; neither a green suite nor a line-coverage percentage proves
+   all public contracts are tested.
+5. **Keep common workflows portable.** Target Linux, native Windows Python,
+   Cygwin Python on Windows, and macOS. Use portable paths and subprocess
+   argument lists; avoid assumptions about shells, drive letters or Unix-only
+   utilities. Test platform-sensitive changes in the affected environments
+   and distinguish native evidence from mocks or platforms not run. An
+   exception needs a concrete dependency (for example, automating desktop
+   Outlook on Windows), maintainer justification and an operator note with
+   affected features, prerequisites and alternatives if available. Isolate
+   the dependency so unrelated commands still work.
+6. **Write for the Nodes.** Introduce each tool or public library with the
+   task it solves, when to choose it, and one runnable example. Explain inputs,
+   outputs, how to interpret the result, and whether it changes Directory data.
+   Define specialist terms on first use. Put this in the relevant operator
+   guide, linked from the README, rather than asking users to read the source.
+
+### Branch selection
+
+| What is changing? | Where to develop and integrate it |
+|---|---|
+| A simple general fix or a self-contained, single-purpose tool using existing interfaces | Design, implement and test directly on `master`. A separate branch or pull request is not required by this workflow. |
+| A major change, e.g. a breaking shared API, a data migration, or a redesign affecting several tools | Start a topic branch from `master`. Open a pull request against `master` with the contract, affected callers, tests and compatibility notes. Merge through the reviewed PR. |
+| Deliberately separate functionality, e.g. SO2/MuCP survey reporting | Keep the code, tests, specifications and operator guides on `survey-analysis`. For major survey changes, target the PR at that branch, not `master`. Bring shared improvements from `master` into the survey branch, not the survey branch wholesale into `master`. |
+
+Use the intended audience first, then the impact, not the number of files.
+If a survey needs a generally useful Directory fix, develop that fix against
+`master` under the appropriate rule above, then bring it into the survey
+branch. A small change that grows into a major one moves to a topic branch
+before integration. All routes have the same testing and review standards;
+branch selection does not authorize pushing or merging.
+
 ### Repository structure
 
 - Top-level scripts are CLIs for validation, export, search, and maintenance.
@@ -1113,7 +1181,7 @@ pytest -q tests/test_ai_cache.py tests/test_ai_findings_check.py
 
 ## AI review workflow
 
-Use the Codex skill `run-ai-checks` when you need full AI-model review of live data.
+Use the [live AI review checklist](skills/run-ai-checks/SKILL.md) when you need full AI-model review of live data.
 
 That workflow should:
 - use the strongest available model
@@ -1129,25 +1197,48 @@ Typical follow-up validation:
 python3 data-check.py -N | rg 'AI:Curated'
 ```
 
-## Codex skills workflow
+<a id="codex-skills-workflow"></a>
 
-Use repository skills from `skills/` (and installed global skills) as operational guardrails, not optional hints.
+## Contributor review checklists
 
-- `review-and-commit` (default pre-commit workflow):
+The checklists tracked under `skills/` are authoritative for this checkout.
+If an installed copy differs, use the tracked version, not the stale copy.
+Contributors without a skill runner can follow the same Markdown checklists.
+If a workflow requires a skill, include its instructions and any required
+support files in this repository, link it here, and state when it applies.
+An external plugin or a file in a contributor's home directory is not a
+substitute.
+
+**Starting with another assistant.** Give it the root `AGENTS.md`, the
+applicable subdirectory instructions, and the relevant section of this file.
+For example: "Read those files, identify the target branch and the module
+that owns the behavior, and show how you will test the change." Use the same
+commands and evidence whether working by hand or with an assistant. The
+repository does not prescribe a model, provider or framework. If the assistant cannot inspect the checkout
+or run tests, a contributor supplies the relevant files and runs the checks;
+record any check not run rather than claiming it passed. Use approved
+environments for sensitive inputs; never paste credentials into prompts.
+
+- [Review and commit](skills/review-and-commit/SKILL.md) (default pre-commit workflow):
   - use before every commit in this repository
   - enforces scope review, correctness/safety review, required tests, and documentation sync
   - ensures only required files are staged (no local artifacts/caches)
   - requires comprehensive commit message body (behavior changes, safety implications, tests run, deferred limits)
   - when both repositories are touched (`directory-scripts` and `../BBMRI-ERIC-Directory-Data-Manager-Manual`), prepare separate commits unless explicitly requested otherwise
-- `assertive-quality-gate`:
+- [Assertive quality gate](skills/assertive-quality-gate/SKILL.md):
   - required before push, and whenever code review/testing is requested
   - focuses on assertive programming, API docstrings, and regression-oriented tests
-- `review-check-redundancy`:
+- [Review check redundancy](skills/review-check-redundancy/SKILL.md):
   - required when touching `checks/`, `text_consistency.py`, `checks/AIFindings.py`, `ai_cache.py`, or `ai-check-cache/`
   - verifies no duplicate/overlapping checks are introduced without justification
-- `run-ai-checks`:
+- [Propose AI checks](skills/propose-ai-checks/SKILL.md): only on an explicit
+  request for new AI-assisted checks; proposal and approval precede implementation.
+- [Run AI checks](skills/run-ai-checks/SKILL.md):
   - only when live AI-reviewed findings are intentionally refreshed
   - keeps deterministic rules out of AI cache and validates checksum/cache freshness
+- [Execute a reviewed plan](skills/execute-reviewed-plan/SKILL.md): when an
+  approved plan calls for this workflow. Delegation and isolated worktrees
+  are not prerequisites for ordinary fixes.
 
 Practical rule: if you are going to commit, start with `review-and-commit`; this keeps commit quality and cross-file consistency stable over time.
 

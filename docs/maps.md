@@ -145,8 +145,8 @@ python3 geocoding.py -v geocoding.config -o biobank-points \
 The Markdown includes instructions, schema, invented example and organizational
 context for selected biobanks missing both valid supplied coordinates and a
 street, even when city/postcode is known. Existing manual locations and accepted
-research are not re-researched. Give the packet to Codex, ChatGPT or another
-interface and save its **complete JSON catalogue** as
+research are not re-researched. Review the packet with your chosen assistant
+and save its **complete JSON catalogue** as
 `geocoding-institutions.local.json`. The geocoder never calls an AI model itself.
 
 The research instructions require using **biobank name and country together**,

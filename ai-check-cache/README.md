@@ -25,7 +25,7 @@ Reuse rules:
 - if live Directory data changes, the `AIFindings` plugin emits a script warning listing the changed entity IDs and skips stale findings until the live AI-review workflow refreshes the cache
 
 How to refresh it:
-- run the Codex skill `run-ai-checks`
+- follow the repository's [live AI review checklist](../skills/run-ai-checks/SKILL.md)
 - that skill reviews live Directory data with the strongest available model, updates `ai-check-cache/` only for genuinely AI-only findings, and then validates the refreshed `AI:Curated` warnings through the normal QC pipeline
 
 JSON format:

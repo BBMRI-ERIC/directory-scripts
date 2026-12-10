@@ -32,7 +32,7 @@ Use this skill when the user asks to run full AI checks, refresh `ai-check-cache
    - keep checksum metadata for all reviewed entities, including entities that currently produce no AI findings
    - unchanged entities with no findings can be skipped on later runs
    - changed entities with no findings must be fully re-reviewed, then kept in the checked-entity list even if they still produce no findings
-6. Run the full AI review on the live data in Codex:
+6. Run the full AI review on the live data in an approved environment:
    - identify only findings that cannot be expressed robustly as deterministic checks
    - check current `ai-check-cache/` entries for overlap before adding anything new
    - review consistency between unstructured descriptions and structured metadata for both biobanks and collections

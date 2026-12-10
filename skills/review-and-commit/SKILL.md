@@ -11,6 +11,7 @@ Run this workflow before creating a commit in this repository.
 
 1. Inspect the scope.
 - Run `git status --short`.
+- Confirm the target against [Branch selection](../../DEVELOPMENT.md#branch-selection); special-purpose code must not enter the general branch.
 - Separate tracked source changes from local artifacts.
 - If multiple repositories are involved (for example `directory-scripts` and `../BBMRI-ERIC-Directory-Data-Manager-Manual`), treat them as separate commits unless the user explicitly wants otherwise.
 
@@ -21,8 +22,8 @@ Run this workflow before creating a commit in this repository.
 - For write paths and destructive operations, verify confirmation, dry-run, and force semantics remain coherent.
 
 3. Apply repository quality gates.
-- Use `assertive-quality-gate` for changed code.
-- Use `review-check-redundancy` before committing changes in `checks/`, `text_consistency.py`, `checks/AIFindings.py`, `ai_cache.py`, or `ai-check-cache/`.
+- Follow the [tracked quality checklist](../assertive-quality-gate/SKILL.md) for changed code, whether or not a skill runner is installed.
+- Use [review check redundancy](../review-check-redundancy/SKILL.md) before committing changes in `checks/`, `text_consistency.py`, `checks/AIFindings.py`, `ai_cache.py`, or `ai-check-cache/`.
 - If a change affects updater workflows, verify the user-facing review/apply behavior, not only the internal logic.
 
 4. Validate code documentation and tests.
@@ -39,10 +40,10 @@ Run this workflow before creating a commit in this repository.
   representative emails explicitly, and ask the user for unknown details.
 
 5. Check documentation consistency.
-- Update `README.md` for user-facing behavior changes.
+- Update the relevant operator guide under `docs/` for user-facing changes; update `README.md` if discovery or first-run guidance changes.
 - Update `DEVELOPMENT.md` for developer-facing architecture/workflow changes.
 - Update `AGENTS.md` with new guardrails learned from bugs, reviews, or merged PRs, and keep older guidance intact unless it is truly obsolete.
-- If a skill workflow changed, update the corresponding skill and validate it with `quick_validate.py`.
+- If a skill workflow changed, update its checklist, check its instructions against the workflow, and run the repository skill test below.
 - Check consistency between code, `README.md`, `DEVELOPMENT.md`, `AGENTS.md`, and the relevant skills.
 
 6. Check manual consistency when relevant.
@@ -83,7 +84,7 @@ Run this workflow before creating a commit in this repository.
   - verify user-facing errors for missing credentials/configuration
 - skills changed:
   - sync any installed local copy if the workflow depends on it
-  - run `python3 "${CODEX_HOME:-$HOME/.codex}/skills/.system/skill-creator/scripts/quick_validate.py" <skill-path>`
+  - run `python3 -m pytest -q tests/test_repository_skills.py` from the repository root; no installed skill runner is required
 
 ## Output expectation
 

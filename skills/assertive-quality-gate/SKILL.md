@@ -12,29 +12,30 @@ Apply this workflow as a required gate before push, and as the default process f
 - Inspect changed files and classify risk.
 - Prioritize reusable modules first (`directory.py`, shared helpers), then script-level changes.
 - Detect whether `checks/` was changed; if yes, enable the checks-specific validation in Step 6.
-- When the same parsing, normalization, or serialization logic appears in more than one CLI, treat that as shared-helper risk and review whether it should move into a reusable module before commit.
+- Apply the [shared development contract](../../DEVELOPMENT.md#shared-development-contract). Identify the owning API and existing callers. Check that callers share Directory semantics without putting report-specific policy into `directory.py`.
 
 ## Step 2: Enforce assertive programming
 
 - Verify that critical assumptions are defended explicitly.
-- Add assertions or explicit error checks for:
+- Use explicit exceptions for runtime requirements; reserve `assert` for internal diagnostics that are safe to disable. Check:
   - required inputs and configuration values
   - required columns/keys in structured data
   - preconditions before destructive operations
   - impossible states in branching logic
+  - meaningful output guarantees and invariants at the boundary that produces them
 - Prefer actionable error messages that state what is missing, where, and how to fix.
 - Avoid silent fallback for ambiguous or risky behavior.
 
 ## Step 3: Enforce Python API documentation
 
 - Ensure public classes, methods, and reusable functions have proper docstrings.
-- Use one consistent Python docstring style across touched code (Google or NumPy style), and keep parameter/return/raises information complete.
+- Apply the repository's [Google-style docstring contract](../../DEVELOPMENT.md#coding-style); compare the stated purpose, each argument and result with the implementation.
 - Prioritize reusable modules, especially `directory.py`, for complete and accurate doc coverage.
 - Remove stale docstrings that no longer match behavior.
 
 ## Step 4: Enforce tests with pytest and hypothesis
 
-- Add or update tests for changed logic; do not rely on manual validation only.
+- Check the test-first regression or characterization evidence. Identify a behavioral test for each public method or function in touched shared modules, and report any existing gaps rather than treating imports or execution counts as coverage.
 - Use `pytest` for unit/integration tests.
 - Use `hypothesis` when data-shape variability or parser/transform robustness matters.
 - Focus on:
@@ -52,9 +53,10 @@ Apply this workflow as a required gate before push, and as the default process f
 
 ## Step 5: Keep developer documentation current
 
-- Update developer-facing docs (`README.md`, operational notes, per-script usage) when behavior, options, or workflows change.
+- Update the relevant Node guide under `docs/` and the maintainer contract in `DEVELOPMENT.md`. A Node user should be able to choose the right tool, run it and interpret the output without reading its source.
 - Keep examples executable and aligned with current CLI/API semantics.
 - State non-obvious operational constraints explicitly (credentials, safety gates, side effects).
+- For platform-sensitive changes, record which target environments were actually tested and where an exception is documented.
 
 ## Step 6: Additional gate for `checks/` changes
 

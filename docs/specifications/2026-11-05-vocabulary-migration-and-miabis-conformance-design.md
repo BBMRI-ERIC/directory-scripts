@@ -634,7 +634,7 @@ QC; no retired-value accusations from version-uncertain caches; explicit pinned
 MIABIS reference rather than an assumed v4 release; no implementation of additional
 consistency-check candidates until the specific rules are separately approved.
 
-Builder check: an independent Sol medium review raised initial guidance coverage
+Builder check: an independent review raised initial guidance coverage
 and the boundary of network-QC corrections. The explicit full-coverage and
 analysis-only network-review decisions above resolve those planning ambiguities;
 they remain visible calls for the user's approval of this design.

@@ -10,8 +10,8 @@ Support ID-based manual overrides and a separate file of researched institution
 locations, without allowing cached approximate locations to mask newly added
 Directory addresses or coordinates.
 
-The research workflow is `geocoder -> Markdown review packet -> human-operated
-Codex/ChatGPT/other interface -> resolution JSON -> geocoder`. No model API,
+The research workflow is `geocoder -> Markdown review packet -> researcher
+using an assistant -> resolution JSON -> geocoder`. No model API,
 additional AI runner, automatic Directory updates or new installation is required.
 The research JSON is local input, not an authoritative Directory correction.
 
@@ -387,7 +387,7 @@ separate; supplied coordinates and subsequently added addresses beat institution
 fallbacks; manual overrides have three policies; source-specific statistics;
 both files are authoritative snapshots and absent files cannot authorize caches.
 INI selection/exclusion rules remain authoritative; only legacy coordinate
-override entries move into manual JSON. Astra's other consistency corrections
+override entries move into manual JSON. The independent review's other corrections
 are accepted: status-dependent research fields, carry-forward of existing
 catalogue entries, no research of already-positioned biobanks, institutions rather
 than locations counted, and no public AI file/cache split.

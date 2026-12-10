@@ -22,6 +22,12 @@ line options, see [Setup and common operation](docs/setup.md).
 
 ## Tool Families
 
+If you maintain records for a National Node, start with **Data quality** to
+find entries that need attention. Choose **Exports and reports** to get a
+spreadsheet without changing any records. Use **Data maintenance** when you
+intend to change records, or **Reusable Python modules** if you need to write
+your own analysis instead of running a ready-made tool.
+
 | Family | Main entry points | Documentation |
 |---|---|---|
 | Data quality | `data-check.py`, `checks/`, `qcheck-updater.py` | [Data quality](docs/data-quality.md) |
@@ -82,5 +88,7 @@ pip3 install -r requirements-test.txt
 pytest -q
 ```
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for architecture, module boundaries,
-testing expectations, and functionality specifications.
+Start with [the contributor instructions](AGENTS.md) and
+[branch selection](DEVELOPMENT.md#branch-selection). They apply whether you
+work by hand or with an assistant. [DEVELOPMENT.md](DEVELOPMENT.md) covers
+architecture, testing expectations, and functionality specifications.

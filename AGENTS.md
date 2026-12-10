@@ -1,5 +1,19 @@
 # Repository Guidelines
 
+For humans and coding assistants alike: read this file, the relevant parts of
+[DEVELOPMENT.md](DEVELOPMENT.md#shared-development-contract), and any
+`AGENTS.md` in the directories you change. If your assistant does not load
+repository instructions, give it these files explicitly. Follow the
+[required checklists for the task](DEVELOPMENT.md#contributor-review-checklists)
+as plain Markdown if it has no skill runner. Include and link every required
+skill in the repository.
+
+**Choose the branch before editing.** Develop simple fixes and simple,
+single-purpose general tools directly on `master`. Develop major changes on
+a separate branch and merge via pull request. Special-purpose functionality
+such as SO2/MuCP reporting stays on its dedicated branch, even for small fixes.
+See [Branch selection](DEVELOPMENT.md#branch-selection).
+
 ## Documentation Ownership
 - Keep tracked Markdown team-facing: omit personal notes, person-specific reference labels and local account paths. Use neutral technical descriptions and portable paths; retain relevant public authorship and citations.
 - Keep [`README.md`](README.md) as a concise repository landing page: identify the tool families, show only a few first-run commands, and link to detailed documentation. Do not turn it back into a per-script manual.
@@ -34,6 +48,8 @@
 - Every explicit class, method, function, nested helper, fixture, and test in a tracked Python file must have a complete Google-style documentation contract; see `DEVELOPMENT.md` for required sections and semantics.
 
 ## Design Principles
+- Follow the [shared development contract](DEVELOPMENT.md#shared-development-contract) regardless of editor or AI model. Before adding code, find its owner and callers. Extend the smallest suitable public Directory API for shared Directory semantics and migrate equivalent callers; leave report policy and formatting outside it. A maintainer must be able to understand and change the result without AI.
+- Support Linux, native Windows Python, Cygwin Python on Windows, and macOS. Isolate, justify and document any necessary platform exception.
 - `directory.py` is the single abstraction for Directory API access. Keep it lean, well documented, and the sole location for shared API calls.
 - Implementation conformance tools must use the metadata-only Directory API, never construct `Directory` or fetch entity records. Software releases and model/ontology migrations are independent; preserve separate observations and usable caches. QC compatibility is one non-blocking text message per run (WARNING for known older components, INFO for newer-only differences), never a repeated entity/XLSX finding. See the vocabulary contracts in `DEVELOPMENT.md`.
 - Modularize cross-cutting concerns into focused helpers (for example `warningscontainer.py`, `customwarnings.py`, `nncontacts.py`, `orphacodes.py`).
@@ -149,7 +165,7 @@
 - `directory-tables-modifier.py` sync mode (`-y/--sync-data`) is server-non-atomic (full-table uses truncate+import; filtered scope uses delete+import), but the script must create a temporary full-column backup of the sync scope and attempt rollback automatically when sync import fails.
 - For CLI help consistency, keep standard options first and in stable order: `-h`, `-v`, `-d`, then Directory auth/target options, then tool-specific options.
 - When using shared auth helpers that already reserve `-t/--token`, do not reuse `-t` for unrelated tool-specific options in the same CLI; prefer another short option and keep the relevant `docs/` examples aligned.
-- Negotiator orphans logic: output includes all input rows; `auto_by_biobank` applies only when a biobank has at least two collections with identical representative sets; `auto_by_parent` uses the nearest non-withdrawn parent with reps; withdrawn collections/biobanks in output are logged as warnings. Q-labels use `getQualColl()`/`getQualBB()` only (no `combined_quality` propagation).
+- Negotiator orphans logic: output includes all input rows; `auto_by_biobank` applies only when a biobank has at least two collections with identical representative sets; `auto_by_parent` uses the nearest non-withdrawn parent with reps; withdrawn collections/biobanks in output are logged as warnings. Read Q-labels from the entity's own quality information via the scope-aware API; do not propagate `combined_quality`.
 - New code should treat `getQualColl()` / `getQualBB()` as legacy raw-table compatibility accessors only. Prefer the scope-aware `directory.py` quality API (`getCollectionQualityInfo(...)`, `getBiobankQualityInfo(...)`, `getCollectionQualityInfoWide(...)`, `getBiobankQualityInfoWide(...)`, `getQualityStandardsOntology(...)`) so withdrawn filtering, ontology labeling, offline cache reuse, and alternate Directory targets stay consistent across exporters and helper tools.
 - For Node statistics, validate the whole hierarchy before pruning voting branches; test disconnected cycles and zero-count supported rows. Every fallback classification must retain a structured reason, and provisional warnings must expose that reason. Keep unknown source/category values distinct from zero in both stdout and XLSX, and obtain provenance from the real Directory configuration.
 - Keep Node-statistics Negotiator inputs explicit: raw representative XLSX and orphan-export XLSX are different CLI sources, orphan reports read only `negotiator_collection_stats`, and `auto_by_parent`/`auto_by_biobank` remain advisory rather than actual registrations.
@@ -177,6 +193,7 @@
 - For fact-sheet material alignment, NAV-only fact output is ambiguous because k-anonymity suppression can hide richer material-specific rows; document that ambiguity instead of treating NAV-only facts as definitive evidence that richer collection metadata is wrong.
 
 ## Testing Guidelines
+- Use test-first development for behavior changes. Every public method and function in `directory.py` and the common helpers needs a behavioral test of its documented result, not just incidental execution. Verify relevant failure paths and invariants.
 - Exporter tests must write only into pytest temporary directories; never rely on default output paths in the developer's checkout. Protect pre-existing reports with a sentinel regression when testing output isolation.
 - A pytest-based unit test suite is present in `tests/` (currently focused on reusable modules such as `directory.py`).
 - Run unit tests with `pytest -q` (or targeted subsets with `pytest -q tests/test_directory.py`).
@@ -195,11 +212,12 @@
 - When changing check documentation metadata or manual extraction, test both the local plugin tests and `../BBMRI-ERIC-Directory-Data-Manager-Manual/scripts/generate_checks_docs.py`.
 
 ## Quality Gate
-- Use `skills/assertive-quality-gate/SKILL.md` as a required gate before every push.
+- Use [review and commit](skills/review-and-commit/SKILL.md) before every commit.
+- Use the [assertive quality gate](skills/assertive-quality-gate/SKILL.md) before every push.
 - Also apply the same gate when user asks to review code or test code.
-- Use `skills/propose-ai-checks/SKILL.md` only when the user explicitly asks to review current data and propose new AI checks.
-- Use `skills/run-ai-checks/SKILL.md` when running full AI-model review on live data, refreshing `ai-check-cache/`, or validating stale AI-cache warnings.
-- Use `skills/review-check-redundancy/SKILL.md` before committing or pushing changes to `checks/`, `text_consistency.py`, `checks/AIFindings.py`, `ai_cache.py`, or `ai-check-cache/`.
+- Use [propose AI checks](skills/propose-ai-checks/SKILL.md) only when the user explicitly asks to review current data and propose new AI checks.
+- Use [run AI checks](skills/run-ai-checks/SKILL.md) when running full AI-model review on live data, refreshing `ai-check-cache/`, or validating stale AI-cache warnings.
+- Use [review check redundancy](skills/review-check-redundancy/SKILL.md) before committing or pushing changes to `checks/`, `text_consistency.py`, `checks/AIFindings.py`, `ai_cache.py`, or `ai-check-cache/`.
 - Prioritize reusable modules (especially `directory.py`) for defensive checks, docstrings, and regression tests.
 - If `checks/` changes, verify `make_check_id(...)` identifiers are meaningful and `DataCheckWarning(...)` messages are actionable.
 - For new or changed checks, keep machine-readable `CHECK_DOCS` metadata next to the implementation when the check has non-obvious business context, and keep severity/entity/field declarations aligned with emitted `DataCheckWarning(...)` calls.
@@ -221,6 +239,7 @@
 - Link related issues/tickets when available and call out any cache or data dependencies.
 
 ## Documentation Expectations
+- Write for the person at a Node who needs to choose a tool: explain in plain language when to use it, what to supply, how to run it and what the result means. Include runnable examples for libraries as well as CLIs.
 - Maintain and expand documentation alongside code changes; updates are required for new checks, exporters, or API changes.
 - Keep [`README.md`](README.md) accurate as an index and add or update per-script usage examples in the relevant `docs/` guide as interfaces evolve.
 - Keep functionality specifications and implementation contracts in [`DEVELOPMENT.md`](DEVELOPMENT.md); do not rely on user-facing examples as the sole behavioral specification.

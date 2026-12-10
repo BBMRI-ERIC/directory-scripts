@@ -243,7 +243,7 @@ collection total. The normative behavior is in the
 
 Normal QC runs consume committed findings from `ai-check-cache/`; they do not
 call a model. Deterministic regex and heuristic checks belong in normal plugins,
-not in that cache. Use the repository's `run-ai-checks` skill only when a live,
+not in that cache. Use the [live AI review checklist](../skills/run-ai-checks/SKILL.md) only when a live,
 model-assisted review and cache refresh is intentionally requested.
 
 ## Check documentation

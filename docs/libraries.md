@@ -5,6 +5,19 @@ implemented in top-level modules so commands and checks use the same Directory
 cache, entity semantics, validation, and output rules without installing this
 repository as a package.
 
+If you just want a spreadsheet, use a [ready-made exporter](exporters.md).
+Use the libraries if your Node needs a question answered differently. For
+example, from the repository root after [setup](setup.md), this read-only
+command prints how many non-withdrawn biobanks are in the public Directory
+snapshot. The first run needs a connection; subsequent runs can use the cache.
+
+```bash
+python3 -c "from directory import Directory; print(Directory().getBiobanksCount())"
+```
+
+In native Windows Python, use `py -3` in place of `python3` if you use the
+Windows Python launcher.
+
 ## Directory access and identity
 
 - `geocoding_utils.py`: importable coordinate precedence, authoritative local
